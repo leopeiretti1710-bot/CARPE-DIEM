@@ -71,6 +71,23 @@ export function cellToWorldCenter(cellX: number, cellZ: number, width: number, d
   return [x, 0, z];
 }
 
+// Altura de cultivo del calendario: el centro queda a la altura de los ojos.
+export const WALL_MOUNT_Y = 1.02;
+
+/**
+ * Los muebles de pared no se colocan en el centro de la celda: se pegan a la
+ * superficie interior y se elevan. Los de piso mantienen el centro de celda.
+ */
+export function getPlacementWorldPosition(placement: GridPlacement, item: CatalogItem): [number, number, number] {
+  const { width, depth } = rotateFootprint(item.ancho, item.profundidad, placement.rotation);
+  const center = cellToWorldCenter(placement.x, placement.z, width, depth);
+  if (item.capa !== 'wall') return center;
+
+  const isLeftWall = placement.rotation === 90 || placement.rotation === 270;
+  if (isLeftWall) return [-HALF_ROOM + 0.05, WALL_MOUNT_Y, center[2]];
+  return [center[0], WALL_MOUNT_Y, -HALF_ROOM + 0.05];
+}
+
 export function worldToCell(pointX: number, pointZ: number): { x: number; z: number } {
   const x = Math.floor((pointX + HALF_ROOM) / CELL_SIZE);
   const z = Math.floor((pointZ + HALF_ROOM) / CELL_SIZE);

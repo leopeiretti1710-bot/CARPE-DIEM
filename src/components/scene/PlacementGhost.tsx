@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { CATALOG_BY_ID } from '../../data/catalog';
 import { useRoomStore } from '../../store/useRoomStore';
-import { cellToWorldCenter, rotateFootprint } from '../../utils/grid';
+import { getPlacementWorldPosition } from '../../utils/grid';
 import { LibraryShelfModel } from './models/LibraryShelfModel';
 import { CalendarModel3D } from './models/CalendarModel3D';
 
@@ -11,8 +11,7 @@ export function PlacementGhost() {
   const position = useMemo(() => {
     if (!ghost) return [0, 0, 0] as [number, number, number];
     const def = CATALOG_BY_ID[ghost.type];
-    const { width, depth } = rotateFootprint(def.ancho, def.profundidad, ghost.rotation);
-    return cellToWorldCenter(ghost.x, ghost.z, width, depth);
+    return getPlacementWorldPosition(ghost, def);
   }, [ghost]);
 
   if (!ghost) return null;

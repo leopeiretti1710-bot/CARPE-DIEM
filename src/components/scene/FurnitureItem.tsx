@@ -1,8 +1,11 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ThreeEvent } from '@react-three/fiber';
+import { useFrame } from '@react-three/fiber';
+import * as THREE from 'three';
 import { CATALOG_BY_ID } from '../../data/catalog';
 import { useRoomStore, type PlacedFurniture } from '../../store/useRoomStore';
-import { cellToWorldCenter, getFootprint, rotateFootprint } from '../../utils/grid';
+import { getFootprint, getPlacementWorldPosition, type GridPlacement } from '../../utils/grid';
+import { useReducedMotion } from '../../lib/motion';
 import { LibraryShelfModel } from './models/LibraryShelfModel';
 import { CalendarModel3D } from './models/CalendarModel3D';
 
@@ -18,7 +21,10 @@ export function FurnitureItem({ item, onOpenLibrary, onOpenCalendar }: Props) {
   const movingItemId = useRoomStore((s) => s.movingItemId);
   const activeCatalogId = useRoomStore((s) => s.activeCatalogId);
   const selectItem = useRoomStore((s) => s.selectItem);
+  const group = useRef<THREE.Group>(null);
+  const pop = useRef(0);
   const [hovered, setHovered] = useState(false);
+  const reducedMotion = useReducedMotion();
 
   const def = CATALOG_BY_ID[item.type];
   const isSelected = selectedId === item.id;
@@ -26,9 +32,9 @@ export function FurnitureItem({ item, onOpenLibrary, onOpenCalendar }: Props) {
   const isPlacing = !!activeCatalogId || !!movingItemId;
 
   const position = useMemo(() => {
-    const { width, depth } = rotateFootprint(def.ancho, def.profundidad, item.rotation);
-    return cellToWorldCenter(item.x, item.z, width, depth);
-  }, [def.ancho, def.profundidad, item.rotation, item.x, item.z]);
+    const placement: GridPlacement = { type: item.type, x: item.x, z: item.z, rotation: item.rotation };
+    return getPlacementWorldPosition(placement, def);
+  }, [def, item.id, item.type, item.x, item.z, item.rotation]);
 
   const handleClick = useCallback(
     (e: ThreeEvent<MouseEvent>) => {
@@ -47,18 +53,37 @@ export function FurnitureItem({ item, onOpenLibrary, onOpenCalendar }: Props) {
 
   const handleOver = useCallback(
     (e: ThreeEvent<PointerEvent>) => {
-      if (mode === 'editar' && !isPlacing) {
-        e.stopPropagation();
-        setHovered(true);
-      }
+      if (isPlacing) return;
+      e.stopPropagation();
+      setHovered(true);
     },
-    [mode, isPlacing],
+    [isPlacing],
   );
 
   const handleOut = useCallback((e: ThreeEvent<PointerEvent>) => {
     e.stopPropagation();
     setHovered(false);
   }, []);
+
+  useEffect(() => {
+    if (!reducedMotion) pop.current = 1;
+  }, [item.id, isMoving, isSelected, reducedMotion]);
+
+  useFrame((_, delta) => {
+    const g = group.current;
+    if (!g) return;
+    if (reducedMotion) {
+      g.scale.setScalar(1);
+      g.rotation.x = 0;
+      return;
+    }
+    const bounce = pop.current > 0 ? 1 + Math.sin((1 - pop.current) * Math.PI) * 0.06 : 1;
+    const target = (hovered ? 1.025 : 1) * bounce;
+    g.scale.setScalar(THREE.MathUtils.damp(g.scale.x, target, 9, delta));
+    pop.current = Math.max(0, pop.current - delta * 2.6);
+    const tilt = item.type === 'calendario' && mode === 'habitacion' && hovered ? -0.045 : 0;
+    g.rotation.x = THREE.MathUtils.damp(g.rotation.x, tilt, 8, delta);
+  });
 
   const ghostProps = isMoving ? { ghost: true, valid: true } : { ghost: false, valid: true };
   const content =
@@ -74,6 +99,7 @@ export function FurnitureItem({ item, onOpenLibrary, onOpenCalendar }: Props) {
 
   return (
     <group
+      ref={group}
       position={position}
       rotation={[0, -(item.rotation * Math.PI) / 180, 0]}
       onClick={handleClick}
@@ -81,10 +107,15 @@ export function FurnitureItem({ item, onOpenLibrary, onOpenCalendar }: Props) {
       onPointerOut={handleOut}
     >
       {content}
-      {(isSelected || (hovered && mode === 'editar' && !movingItemId)) && !isMoving && (
-        <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.01, 0]}>
+      {def.capa === 'floor' && (isSelected || (hovered && mode === 'editar' && !movingItemId)) && !isMoving && (
+        <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.012, 0]}>
           <planeGeometry args={[ringW, ringD]} />
-          <meshBasicMaterial color={isSelected ? '#6EE7D8' : '#FFFFFF'} transparent opacity={isSelected ? 0.35 : 0.2} depthWrite={false} />
+          <meshBasicMaterial
+            color={isSelected ? '#6EE7D8' : '#FFFFFF'}
+            transparent
+            opacity={isSelected ? 0.35 : 0.2}
+            depthWrite={false}
+          />
         </mesh>
       )}
     </group>

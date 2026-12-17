@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { CATALOG_BY_ID, type CatalogItem } from '../data/catalog';
+import { LEFT_WINDOW_CELLS } from '../data/scenery';
 import { STARTER_ROOM } from '../data/starterRoom';
 import {
   getFootprint,
@@ -10,6 +11,22 @@ import {
   type GridPlacement,
   type Rotation,
 } from '../utils/grid';
+
+/** El calendario sólo puede colgarse en las paredes trasera (+Z) o izquierda (+X). */
+function isWallRotationValid(type: CatalogItem['id'], rotation: Rotation): boolean {
+  if (type !== 'calendario') return true;
+  return rotation === 0 || rotation === 270;
+}
+
+/** Evita que el calendario se cuele encima de la ventana fija de la pared izquierda. */
+function isOverLeftWindow(type: CatalogItem['id'], rotation: Rotation, footprint: ReturnType<typeof getFootprint>): boolean {
+  return (
+    type === 'calendario' &&
+    rotation === 270 &&
+    footprint.minZ < LEFT_WINDOW_CELLS.maxZ &&
+    footprint.maxZ > LEFT_WINDOW_CELLS.minZ
+  );
+}
 
 export type LightTheme = 'dia' | 'tarde' | 'noche';
 export type Mode = 'habitacion' | 'editar';
@@ -117,6 +134,8 @@ function canPlace(
   const itemDef = CATALOG_BY_ID[candidate.type];
   const footprint = getFootprint(itemDef, candidate);
   if (!isInsideRoom(footprint)) return false;
+  if (!isWallRotationValid(candidate.type, candidate.rotation)) return false;
+  if (isOverLeftWindow(candidate.type, candidate.rotation, footprint)) return false;
 
   for (const other of items) {
     if (ignoreId && other.id === ignoreId) continue;
@@ -136,6 +155,8 @@ export function validateAllItems(items: PlacedFurniture[]): boolean {
     const defA = CATALOG_BY_ID[a.type];
     const footA = getFootprint(defA, a);
     if (!isInsideRoom(footA)) return false;
+    if (!isWallRotationValid(a.type, a.rotation)) return false;
+    if (isOverLeftWindow(a.type, a.rotation, footA)) return false;
     for (let j = i + 1; j < items.length; j++) {
       const b = items[j];
       const defB = CATALOG_BY_ID[b.type];
@@ -350,7 +371,7 @@ export function getThemeBackground(theme: LightTheme): string {
     case 'tarde':
       return '#F2C6A8';
     case 'noche':
-      return '#26314F';
+      return '#1E2740';
     case 'dia':
     default:
       return '#82DBD0';

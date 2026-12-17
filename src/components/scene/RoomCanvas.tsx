@@ -1,6 +1,6 @@
 import { Suspense, useEffect } from 'react';
 import { Canvas, useThree } from '@react-three/fiber';
-import { OrbitControls } from '@react-three/drei';
+import { ContactShadows, OrbitControls } from '@react-three/drei';
 import * as THREE from 'three';
 import { useRoomStore, getThemeBackground } from '../../store/useRoomStore';
 import { CutawayRoom } from './CutawayRoom';
@@ -11,6 +11,8 @@ type Props = {
   onOpenLibrary?: () => void;
   onOpenCalendar?: () => void;
 };
+
+const noRaycast = () => {};
 
 function SceneBackground() {
   const theme = useRoomStore((s) => s.lightTheme);
@@ -28,35 +30,34 @@ function Lights() {
     switch (theme) {
       case 'tarde':
         return {
-          ambient: 0.6,
-          hemiSky: '#FFD8B0',
-          hemiGround: '#8C6A5A',
-          hemi: 0.48,
-          dirColor: '#FFCC99',
-          dirIntensity: 1.15,
-          dirPos: [4, 6, 3] as [number, number, number],
+          ambient: 0.42,
+          hemiSky: '#FFF0DE',
+          hemiGround: '#C49A8F',
+          hemi: 0.56,
+          dirColor: '#FFC47C',
+          dirIntensity: 1.65,
+          dirPos: [-5, 3.5, 2.5] as [number, number, number],
         };
       case 'noche':
-        // Luz suave y legible: más ambiental y menos contraste que antes.
         return {
-          ambient: 0.46,
-          hemiSky: '#C7D2F5',
-          hemiGround: '#4C4468',
-          hemi: 0.42,
-          dirColor: '#DCE4FF',
-          dirIntensity: 0.9,
-          dirPos: [3.5, 5.5, 4] as [number, number, number],
+          ambient: 0.42,
+          hemiSky: '#CBD8FF',
+          hemiGround: '#5B4E73',
+          hemi: 0.5,
+          dirColor: '#B9C8FF',
+          dirIntensity: 0.6,
+          dirPos: [-3, 5.5, 3] as [number, number, number],
         };
       case 'dia':
       default:
         return {
-          ambient: 0.65,
-          hemiSky: '#FFF6E6',
-          hemiGround: '#C9A88A',
-          hemi: 0.5,
-          dirColor: '#FFF2D6',
-          dirIntensity: 1.35,
-          dirPos: [4, 6.5, 3.5] as [number, number, number],
+          ambient: 0.52,
+          hemiSky: '#FFF7FC',
+          hemiGround: '#C7A9C9',
+          hemi: 0.62,
+          dirColor: '#FFF1DC',
+          dirIntensity: 1.55,
+          dirPos: [-4, 6, 4] as [number, number, number],
         };
     }
   })();
@@ -79,6 +80,8 @@ function Lights() {
         shadow-camera-top={5}
         shadow-camera-bottom={-5}
         shadow-bias={-0.0002}
+        shadow-normalBias={0.02}
+        shadow-radius={4}
       />
     </>
   );
@@ -87,10 +90,22 @@ function Lights() {
 function RoomContent({ onOpenLibrary, onOpenCalendar }: Props) {
   const items = useRoomStore((s) => s.items);
   const mode = useRoomStore((s) => s.mode);
+  const theme = useRoomStore((s) => s.lightTheme);
 
   return (
     <group>
       <CutawayRoom />
+      <ContactShadows
+        position={[0, 0.004, 0]}
+        scale={6.4}
+        opacity={theme === 'noche' ? 0.22 : 0.32}
+        blur={2.6}
+        far={3.2}
+        resolution={512}
+        frames={1}
+        color={theme === 'noche' ? '#151D36' : '#8B6B7B'}
+        raycast={noRaycast}
+      />
       {items.map((item) => (
         <FurnitureItem
           key={item.id}
@@ -117,7 +132,6 @@ export function RoomCanvas({ onOpenLibrary, onOpenCalendar }: Props) {
     <Canvas
       shadows
       dpr={[1, 1.8]}
-      // Cámara inicial más alejada para no tapar la esquina frontal del piso.
       camera={{ fov: 28, position: [8.6, 6.5, 8.6], near: 0.1, far: 50 }}
       gl={{ antialias: true, alpha: false }}
       style={{ width: '100%', height: '100%', display: 'block' }}
