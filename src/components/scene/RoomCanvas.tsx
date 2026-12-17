@@ -7,6 +7,11 @@ import { CutawayRoom } from './CutawayRoom';
 import { FurnitureItem } from './FurnitureItem';
 import { PlacementGhost } from './PlacementGhost';
 
+type Props = {
+  onOpenLibrary?: () => void;
+  onOpenCalendar?: () => void;
+};
+
 function SceneBackground() {
   const theme = useRoomStore((s) => s.lightTheme);
   const { scene } = useThree();
@@ -23,23 +28,24 @@ function Lights() {
     switch (theme) {
       case 'tarde':
         return {
-          ambient: 0.55,
+          ambient: 0.6,
           hemiSky: '#FFD8B0',
           hemiGround: '#8C6A5A',
-          hemi: 0.45,
+          hemi: 0.48,
           dirColor: '#FFCC99',
-          dirIntensity: 1.1,
+          dirIntensity: 1.15,
           dirPos: [4, 6, 3] as [number, number, number],
         };
       case 'noche':
+        // Luz suave y legible: más ambiental y menos contraste que antes.
         return {
-          ambient: 0.25,
-          hemiSky: '#7A8BC2',
-          hemiGround: '#1A1F35',
-          hemi: 0.25,
-          dirColor: '#9DB4FF',
-          dirIntensity: 0.55,
-          dirPos: [3, 5, 4] as [number, number, number],
+          ambient: 0.46,
+          hemiSky: '#C7D2F5',
+          hemiGround: '#4C4468',
+          hemi: 0.42,
+          dirColor: '#DCE4FF',
+          dirIntensity: 0.9,
+          dirPos: [3.5, 5.5, 4] as [number, number, number],
         };
       case 'dia':
       default:
@@ -78,7 +84,7 @@ function Lights() {
   );
 }
 
-function RoomContent() {
+function RoomContent({ onOpenLibrary, onOpenCalendar }: Props) {
   const items = useRoomStore((s) => s.items);
   const mode = useRoomStore((s) => s.mode);
 
@@ -86,7 +92,12 @@ function RoomContent() {
     <group>
       <CutawayRoom />
       {items.map((item) => (
-        <FurnitureItem key={item.id} item={item} />
+        <FurnitureItem
+          key={item.id}
+          item={item}
+          onOpenLibrary={onOpenLibrary}
+          onOpenCalendar={onOpenCalendar}
+        />
       ))}
       {mode === 'editar' && <PlacementGhost />}
     </group>
@@ -96,17 +107,18 @@ function RoomContent() {
 function CameraSetup() {
   const { camera } = useThree();
   useEffect(() => {
-    camera.lookAt(-0.2, 1.0, -0.2);
+    camera.lookAt(-0.15, 1.0, -0.15);
   }, [camera]);
   return null;
 }
 
-export function RoomCanvas() {
+export function RoomCanvas({ onOpenLibrary, onOpenCalendar }: Props) {
   return (
     <Canvas
       shadows
       dpr={[1, 1.8]}
-      camera={{ fov: 28, position: [7.2, 5.4, 7.2], near: 0.1, far: 50 }}
+      // Cámara inicial más alejada para no tapar la esquina frontal del piso.
+      camera={{ fov: 28, position: [8.6, 6.5, 8.6], near: 0.1, far: 50 }}
       gl={{ antialias: true, alpha: false }}
       style={{ width: '100%', height: '100%', display: 'block' }}
     >
@@ -114,15 +126,15 @@ export function RoomCanvas() {
       <CameraSetup />
       <Lights />
       <Suspense fallback={null}>
-        <RoomContent />
+        <RoomContent onOpenLibrary={onOpenLibrary} onOpenCalendar={onOpenCalendar} />
       </Suspense>
       <OrbitControls
         makeDefault
         enableDamping
         dampingFactor={0.08}
-        target={[-0.2, 1.0, -0.2]}
-        minDistance={4.5}
-        maxDistance={14}
+        target={[-0.15, 1.0, -0.15]}
+        minDistance={5}
+        maxDistance={15}
         minPolarAngle={0.55}
         maxPolarAngle={1.28}
         minAzimuthAngle={0.15}

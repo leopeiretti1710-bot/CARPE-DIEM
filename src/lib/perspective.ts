@@ -1,0 +1,385 @@
+export type Point = { x: number; y: number };
+
+export type Quad = [Point, Point, Point, Point];
+
+/**
+ * Solves A * x = b for an 8x8 system using Gaussian elimination with partial pivoting.
+ * Returns the solution vector x (length 8), or null if the system is singular.
+ */
+function solve8x8(A: number[][], b: number[]): number[] | null {
+  const n = 8;
+  // Augmented matrix [A|b]
+  const m: number[][] = A.map((row, i) => [...row, b[i]]);
+
+  for (let col = 0; col < n; col++) {
+    // Partial pivoting: find row with largest absolute value in current column
+    let pivotRow = col;
+    let maxVal = Math.abs(m[col][col]);
+    for (let row = col + 1; row < n; row++) {
+      const val = Math.abs(m[row][col]);
+      if (val > maxVal) {
+        maxVal = val;
+        pivotRow = row;
+      }
+    }
+    if (maxVal < 1e-12) {
+      return null;
+    }
+    if (pivotRow !== col) {
+      const tmp = m[col];
+      m[col] = m[pivotRow];
+      m[pivotRow] = tmp;
+    }
+
+    const pivot = m[col][col];
+    // Eliminate below
+    for (let row = col + 1; row < n; row++) {
+      const factor = m[row][col] / pivot;
+      if (factor === 0) continue;
+      for (let k = col; k <= n; k++) {
+        m[row][k] -= factor * m[col][k];
+      }
+    }
+  }
+
+  // Back substitution
+  const x = new Array<number>(n).fill(0);
+  for (let i = n - 1; i >= 0; i--) {
+    let sum = m[i][n];
+    for (let j = i + 1; j < n; j++) {
+      sum -= m[i][j] * x[j];
+    }
+    const diag = m[i][i];
+    if (Math.abs(diag) < 1e-12) {
+      return null;
+    }
+    x[i] = sum / diag;
+  }
+  return x;
+}
+
+/**
+ * Computes a 3x3 homography matrix H (row-major, 9 elements) that maps
+ * srcQuad -> dstQuad. Both quads are in TL, TR, BR, BL order.
+ * The matrix is returned as [h11,h12,h13,h21,h22,h23,h31,h32,h33] with h33 = 1.
+ */
+function computeHomography(src: Quad, dst: Quad): number[] | null {
+  // Build 8x8 system for mapping (x,y) -> (u,v):
+  // u = (h1*x + h2*y + h3) / (h7*x + h8*y + 1)
+  // v = (h4*x + h5*y + h6) / (h7*x + h8*y + 1)
+  // =>
+  // h1*x + h2*y + h3            - h7*u*x - h8*u*y = u
+  //            h4*x + h5*y + h6 - h7*v*x - h8*v*y = v
+  const A: number[][] = [];
+  const b: number[] = [];
+
+  for (let i = 0; i < 4; i++) {
+    const x = src[i].x;
+    const y = src[i].y;
+    const u = dst[i].x;
+    const v = dst[i].y;
+
+    A.push([x, y, 1, 0, 0, 0, -u * x, -u * y]);
+    b.push(u);
+
+    A.push([0, 0, 0, x, y, 1, -v * x, -v * y]);
+    b.push(v);
+  }
+
+  const h = solve8x8(A, b);
+  if (!h) return null;
+  return [h[0], h[1], h[2], h[3], h[4], h[5], h[6], h[7], 1];
+}
+
+/**
+ * Inverts a 3x3 matrix given as a 9-element row-major array.
+ * Returns null if the matrix is singular.
+ */
+function invert3x3(m: number[]): number[] | null {
+  const a = m[0];
+  const b = m[1];
+  const c = m[2];
+  const d = m[3];
+  const e = m[4];
+  const f = m[5];
+  const g = m[6];
+  const h = m[7];
+  const i = m[8];
+
+  const A = e * i - f * h;
+  const B = -(d * i - f * g);
+  const C = d * h - e * g;
+  const D = -(b * i - c * h);
+  const E = a * i - c * g;
+  const F = -(a * h - b * g);
+  const G = b * f - c * e;
+  const H = -(a * f - c * d);
+  const I = a * e - b * d;
+
+  const det = a * A + b * B + c * C;
+  if (Math.abs(det) < 1e-12) {
+    return null;
+  }
+  const invDet = 1 / det;
+  return [
+    A * invDet,
+    D * invDet,
+    G * invDet,
+    B * invDet,
+    E * invDet,
+    H * invDet,
+    C * invDet,
+    F * invDet,
+    I * invDet,
+  ];
+}
+
+/**
+ * Applies a 3x3 homography matrix (row-major, 9 elements) to a point.
+ * Returns the transformed point in Cartesian coordinates.
+ */
+function applyHomography(H: number[], x: number, y: number): Point {
+  const w = H[6] * x + H[7] * y + H[8];
+  if (Math.abs(w) < 1e-12) {
+    return { x: Number.NaN, y: Number.NaN };
+  }
+  return {
+    x: (H[0] * x + H[1] * y + H[2]) / w,
+    y: (H[3] * x + H[4] * y + H[5]) / w,
+  };
+}
+
+function clamp(value: number, min: number, max: number): number {
+  return value < min ? min : value > max ? max : value;
+}
+
+/**
+ * Samples a source ImageData at floating-point coordinates using bilinear interpolation.
+ * Pixels outside the source bounds are treated as transparent black (0,0,0,0).
+ */
+function sampleBilinear(
+  data: Uint8ClampedArray,
+  width: number,
+  height: number,
+  x: number,
+  y: number
+): [number, number, number, number] {
+  // Treat coordinates as pixel-center based in a continuous space.
+  // A pixel at integer (ix, iy) covers [ix, ix+1) x [iy, iy+1).
+  if (x < 0 || y < 0 || x > width - 1 || y > height - 1) {
+    // Allow a small edge case: if within the valid span, proceed; else transparent.
+    // We'll still compute but clamp neighbors; out-of-bounds neighbors contribute 0.
+  }
+
+  const x0 = Math.floor(x);
+  const y0 = Math.floor(y);
+  const x1 = x0 + 1;
+  const y1 = y0 + 1;
+  const tx = x - x0;
+  const ty = y - y0;
+
+  const read = (px: number, py: number): [number, number, number, number] => {
+    if (px < 0 || py < 0 || px >= width || py >= height) {
+      return [0, 0, 0, 0];
+    }
+    const idx = (py * width + px) * 4;
+    return [data[idx], data[idx + 1], data[idx + 2], data[idx + 3]];
+  };
+
+  // If the central point is fully outside, return transparent.
+  if (x < -1 || y < -1 || x > width || y > height) {
+    return [0, 0, 0, 0];
+  }
+
+  const c00 = read(x0, y0);
+  const c10 = read(x1, y0);
+  const c01 = read(x0, y1);
+  const c11 = read(x1, y1);
+
+  const out: [number, number, number, number] = [0, 0, 0, 0];
+  for (let ch = 0; ch < 4; ch++) {
+    const top = c00[ch] * (1 - tx) + c10[ch] * tx;
+    const bottom = c01[ch] * (1 - tx) + c11[ch] * tx;
+    out[ch] = top * (1 - ty) + bottom * ty;
+  }
+  return out;
+}
+
+function getSourceCanvas(
+  source: HTMLImageElement | HTMLCanvasElement
+): HTMLCanvasElement {
+  if (source instanceof HTMLCanvasElement) {
+    return source;
+  }
+  const canvas = document.createElement("canvas");
+  const w = source.naturalWidth || source.width;
+  const h = source.naturalHeight || source.height;
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) {
+    throw new Error("No se pudo obtener contexto 2D para la imagen fuente.");
+  }
+  ctx.drawImage(source, 0, 0, w, h);
+  return canvas;
+}
+
+/**
+ * Warps a quadrilateral region from the source image into a rectangular output canvas
+ * using a perspective (homography) transform with bilinear sampling.
+ *
+ * @param source - Source image or canvas.
+ * @param srcQuad - Quadrilateral in source coordinates, ordered TL, TR, BR, BL.
+ * @param outputWidth - Width of the output canvas in pixels.
+ * @param outputHeight - Height of the output canvas in pixels.
+ * @returns A canvas containing the warped image.
+ */
+export function warpPerspective(
+  source: HTMLImageElement | HTMLCanvasElement,
+  srcQuad: Quad,
+  outputWidth: number,
+  outputHeight: number
+): HTMLCanvasElement {
+  const outW = Math.max(1, Math.round(outputWidth));
+  const outH = Math.max(1, Math.round(outputHeight));
+
+  const srcCanvas = getSourceCanvas(source);
+  const srcCtx = srcCanvas.getContext("2d");
+  if (!srcCtx) {
+    throw new Error("No se pudo obtener contexto 2D de la fuente.");
+  }
+
+  const srcW = srcCanvas.width;
+  const srcH = srcCanvas.height;
+  const srcImage = srcCtx.getImageData(0, 0, srcW, srcH);
+  const srcData = srcImage.data;
+
+  const dstQuad: Quad = [
+    { x: 0, y: 0 },
+    { x: outW - 1, y: 0 },
+    { x: outW - 1, y: outH - 1 },
+    { x: 0, y: outH - 1 },
+  ];
+
+  // Homography mapping source quad -> destination rect.
+  const H = computeHomography(srcQuad, dstQuad);
+  if (!H) {
+    throw new Error("No se pudo calcular la homografía (matriz singular).");
+  }
+
+  // We need destination -> source for sampling.
+  const Hinv = invert3x3(H);
+  if (!Hinv) {
+    throw new Error("No se pudo invertir la homografía (matriz singular).");
+  }
+
+  const outCanvas = document.createElement("canvas");
+  outCanvas.width = outW;
+  outCanvas.height = outH;
+  const outCtx = outCanvas.getContext("2d");
+  if (!outCtx) {
+    throw new Error("No se pudo obtener contexto 2D de salida.");
+  }
+
+  const outImage = outCtx.createImageData(outW, outH);
+  const outData = outImage.data;
+
+  for (let y = 0; y < outH; y++) {
+    for (let x = 0; x < outW; x++) {
+      const srcPt = applyHomography(Hinv, x, y);
+      const sx = srcPt.x;
+      const sy = srcPt.y;
+
+      const idx = (y * outW + x) * 4;
+      if (!Number.isFinite(sx) || !Number.isFinite(sy)) {
+        outData[idx] = 0;
+        outData[idx + 1] = 0;
+        outData[idx + 2] = 0;
+        outData[idx + 3] = 0;
+        continue;
+      }
+
+      // Pixels outside source bounds -> transparent black.
+      if (sx < 0 || sy < 0 || sx > srcW - 1 || sy > srcH - 1) {
+        outData[idx] = 0;
+        outData[idx + 1] = 0;
+        outData[idx + 2] = 0;
+        outData[idx + 3] = 0;
+        continue;
+      }
+
+      const [r, g, bCh, a] = sampleBilinear(srcData, srcW, srcH, sx, sy);
+      outData[idx] = clamp(Math.round(r), 0, 255);
+      outData[idx + 1] = clamp(Math.round(g), 0, 255);
+      outData[idx + 2] = clamp(Math.round(bCh), 0, 255);
+      outData[idx + 3] = clamp(Math.round(a), 0, 255);
+    }
+  }
+
+  outCtx.putImageData(outImage, 0, 0);
+  return outCanvas;
+}
+
+function distance(a: Point, b: Point): number {
+  const dx = a.x - b.x;
+  const dy = a.y - b.y;
+  return Math.hypot(dx, dy);
+}
+
+/**
+ * Estimates the aspect ratio (width / height) of a quadrilateral by averaging
+ * the lengths of opposite edges. Quad order: TL, TR, BR, BL.
+ */
+export function quadToAspectRatio(quad: Quad): number {
+  const [tl, tr, br, bl] = quad;
+  const topWidth = distance(tl, tr);
+  const bottomWidth = distance(bl, br);
+  const leftHeight = distance(tl, bl);
+  const rightHeight = distance(tr, br);
+
+  const avgWidth = (topWidth + bottomWidth) / 2;
+  const avgHeight = (leftHeight + rightHeight) / 2;
+
+  if (avgHeight < 1e-6) {
+    return 1;
+  }
+  const ratio = avgWidth / avgHeight;
+  return ratio > 0 ? ratio : 1;
+}
+
+/**
+ * Returns a default quadrilateral (TL, TR, BR, BL) centered inside an image of the
+ * given size, with reasonable margins, matching the requested aspect ratio.
+ */
+export function defaultQuadForAspect(
+  width: number,
+  height: number,
+  ratio: number
+): Quad {
+  const w = Math.max(1, width);
+  const h = Math.max(1, height);
+  const safeRatio = ratio > 1e-6 && Number.isFinite(ratio) ? ratio : 1;
+
+  const margin = Math.min(w, h) * 0.1;
+  const maxW = Math.max(1, w - margin * 2);
+  const maxH = Math.max(1, h - margin * 2);
+
+  let quadW = maxW;
+  let quadH = quadW / safeRatio;
+  if (quadH > maxH) {
+    quadH = maxH;
+    quadW = quadH * safeRatio;
+  }
+
+  const left = (w - quadW) / 2;
+  const top = (h - quadH) / 2;
+  const right = left + quadW;
+  const bottom = top + quadH;
+
+  return [
+    { x: left, y: top },
+    { x: right, y: top },
+    { x: right, y: bottom },
+    { x: left, y: bottom },
+  ];
+}

@@ -61,7 +61,7 @@ type PersistedState = {
 };
 
 function isCatalogId(value: unknown): value is CatalogItem['id'] {
-  return value === 'escritorio' || value === 'silla' || value === 'alfombra';
+  return value === 'biblioteca' || value === 'calendario';
 }
 
 function isRotation(value: unknown): value is Rotation {
@@ -121,8 +121,8 @@ function canPlace(
   for (const other of items) {
     if (ignoreId && other.id === ignoreId) continue;
     const otherDef = CATALOG_BY_ID[other.type];
-    // Regla clave: la capa 'rug' no bloquea a los muebles 'floor'
-    if (itemDef.capa === 'rug' || otherDef.capa === 'rug') continue;
+    // La capa 'wall' (calendario) no bloquea a los muebles 'floor' (biblioteca).
+    if (itemDef.capa === 'wall' || otherDef.capa === 'wall') continue;
     const otherFoot = getFootprint(otherDef, other);
     if (overlaps(footprint, otherFoot)) return false;
   }
@@ -130,7 +130,7 @@ function canPlace(
 }
 
 export function validateAllItems(items: PlacedFurniture[]): boolean {
-  // Verifica que todos los items estén dentro y que no haya colisiones floor-floor
+  // Verifica que todos los items estén dentro y que no haya colisiones entre muebles de piso
   for (let i = 0; i < items.length; i++) {
     const a = items[i];
     const defA = CATALOG_BY_ID[a.type];
@@ -139,7 +139,7 @@ export function validateAllItems(items: PlacedFurniture[]): boolean {
     for (let j = i + 1; j < items.length; j++) {
       const b = items[j];
       const defB = CATALOG_BY_ID[b.type];
-      if (defA.capa === 'rug' || defB.capa === 'rug') continue;
+      if (defA.capa === 'wall' || defB.capa === 'wall') continue;
       const footB = getFootprint(defB, b);
       if (overlaps(footA, footB)) return false;
     }
@@ -350,7 +350,7 @@ export function getThemeBackground(theme: LightTheme): string {
     case 'tarde':
       return '#F2C6A8';
     case 'noche':
-      return '#1E2740';
+      return '#26314F';
     case 'dia':
     default:
       return '#82DBD0';

@@ -2,9 +2,8 @@ import { useMemo } from 'react';
 import { CATALOG_BY_ID } from '../../data/catalog';
 import { useRoomStore } from '../../store/useRoomStore';
 import { cellToWorldCenter, rotateFootprint } from '../../utils/grid';
-import { DeskModel } from './models/DeskModel';
-import { ChairModel } from './models/ChairModel';
-import { RugModel } from './models/RugModel';
+import { LibraryShelfModel } from './models/LibraryShelfModel';
+import { CalendarModel3D } from './models/CalendarModel3D';
 
 export function PlacementGhost() {
   const ghost = useRoomStore((s) => s.ghost);
@@ -18,22 +17,13 @@ export function PlacementGhost() {
 
   if (!ghost) return null;
 
-  const content = (() => {
-    switch (ghost.type) {
-      case 'escritorio':
-        return <DeskModel ghost valid={ghost.valid} />;
-      case 'silla':
-        return <ChairModel ghost valid={ghost.valid} />;
-      case 'alfombra':
-        return <RugModel ghost valid={ghost.valid} />;
-      default:
-        return null;
-    }
-  })();
-
   return (
     <group position={position} rotation={[0, -(ghost.rotation * Math.PI) / 180, 0]}>
-      {content}
+      {ghost.type === 'biblioteca' ? (
+        <LibraryShelfModel ghost valid={ghost.valid} />
+      ) : (
+        <CalendarModel3D ghost valid={ghost.valid} />
+      )}
     </group>
   );
 }
