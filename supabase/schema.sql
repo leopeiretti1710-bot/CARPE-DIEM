@@ -1,4 +1,4 @@
--- Schema idempotente para Supabase (PostgreSQL)
+﻿-- Schema idempotente para Supabase (PostgreSQL)
 -- Ejecutarlo en Supabase SQL Editor. Se puede volver a ejecutar sin borrar datos.
 
 create extension if not exists pgcrypto;
@@ -84,7 +84,7 @@ create policy "rooms_update_own" on public.rooms for update using (auth.uid() = 
 drop policy if exists "rooms_delete_own" on public.rooms;
 create policy "rooms_delete_own" on public.rooms for delete using (auth.uid() = user_id);
 
--- Ítems de habitación
+-- Ãtems de habitaciÃ³n
 create table if not exists public.room_items (
   id uuid primary key default gen_random_uuid(),
   room_id uuid references public.rooms(id) on delete cascade,
@@ -100,11 +100,29 @@ create table if not exists public.room_items (
 alter table public.room_items add column if not exists room_id uuid references public.rooms(id) on delete cascade;
 alter table public.room_items add column if not exists user_id uuid references auth.users(id) on delete cascade;
 alter table public.room_items add column if not exists catalog_id text;
+alter table public.room_items add column if not exists type text;
 alter table public.room_items add column if not exists x int;
 alter table public.room_items add column if not exists z int;
 alter table public.room_items add column if not exists rotation int;
+alter table public.room_items add column if not exists color_variant text;
+alter table public.room_items add column if not exists parent_item_id uuid references public.room_items(id) on delete cascade;
+alter table public.room_items add column if not exists surface_offset_x numeric;
+alter table public.room_items add column if not exists surface_offset_z numeric;
 alter table public.room_items add column if not exists created_at timestamptz not null default now();
 alter table public.room_items add column if not exists updated_at timestamptz not null default now();
+
+alter table public.room_items drop constraint if exists room_items_type_check;
+alter table public.room_items add constraint room_items_type_check check (type is null or type in (
+  'biblioteca','calendario','desk','deskCorner','chairDesk','chairRounded','chairModernCushion','chairModernFrameCushion',
+  'bedSingle','bedDouble','bedBunk','loungeChair','loungeChairRelax','loungeDesignChair','loungeSofa','loungeSofaLong',
+  'loungeSofaOttoman','loungeDesignSofa','benchCushion','sideTableDrawers','sideTable','cabinetBedDrawerTable',
+  'cabinetTelevision','cabinetTelevisionDoors','tableCoffee','tableCoffeeSquare','tableCoffeeGlass','tableRound',
+  'laptop','computerScreen','computerKeyboard','computerMouse','televisionModern','radio','speakerSmall',
+  'lampRoundTable','lampSquareTable','plantSmall1','plantSmall2','plantSmall3','books','bear','cardboardBoxClosed',
+  'lampWall','coatRack','cuadro','repisa','pizarra_corcho','reloj_pared',
+  'rugRectangle','rugRounded','rugRound','rugSquare','pottedPlant','coatRackStanding','speaker','lampRoundFloor','lampSquareFloor',
+  'bookcaseOpenLow','bookcaseClosedWide','bookcaseClosedDoors'
+));
 
 alter table public.room_items enable row level security;
 
@@ -121,7 +139,7 @@ create policy "room_items_delete_own" on public.room_items for delete using (aut
 create table if not exists public.books (
   id uuid primary key default gen_random_uuid(),
   user_id uuid references auth.users(id) on delete cascade,
-  title text not null default 'Libro sin título',
+  title text not null default 'Libro sin tÃ­tulo',
   author text not null default 'Autor desconocido',
   cover_path text,
   model_path text,
@@ -145,7 +163,7 @@ create table if not exists public.books (
 );
 
 alter table public.books add column if not exists user_id uuid references auth.users(id) on delete cascade;
-alter table public.books add column if not exists title text not null default 'Libro sin título';
+alter table public.books add column if not exists title text not null default 'Libro sin tÃ­tulo';
 alter table public.books add column if not exists author text not null default 'Autor desconocido';
 alter table public.books add column if not exists cover_path text;
 alter table public.books add column if not exists model_path text;
@@ -229,8 +247,15 @@ alter table public.calendar_events add column if not exists user_id uuid referen
 alter table public.calendar_events add column if not exists title text;
 alter table public.calendar_events add column if not exists event_date date;
 alter table public.calendar_events add column if not exists notes text default '';
+alter table public.calendar_events add column if not exists duration_minutes int;
+alter table public.calendar_events add column if not exists priority text default 'normal';
+alter table public.calendar_events add column if not exists block_type text default 'event';
 alter table public.calendar_events add column if not exists created_at timestamptz not null default now();
 alter table public.calendar_events add column if not exists updated_at timestamptz not null default now();
+alter table public.calendar_events drop constraint if exists calendar_events_priority_check;
+alter table public.calendar_events add constraint calendar_events_priority_check check (priority in ('low','normal','high'));
+alter table public.calendar_events drop constraint if exists calendar_events_block_type_check;
+alter table public.calendar_events add constraint calendar_events_block_type_check check (block_type in ('event','task','focus'));
 
 alter table public.calendar_events enable row level security;
 
@@ -243,6 +268,32 @@ create policy "calendar_events_update_own" on public.calendar_events for update 
 drop policy if exists "calendar_events_delete_own" on public.calendar_events;
 create policy "calendar_events_delete_own" on public.calendar_events for delete using (auth.uid() = user_id);
 
+
+-- Notas diarias / planner
+create table if not exists public.daily_notes (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  note_date date not null,
+  priorities jsonb not null default '[]'::jsonb,
+  summary_note text not null default '',
+  updated_at timestamptz not null default now(),
+  constraint daily_notes_user_date_unique unique (user_id, note_date)
+);
+alter table public.daily_notes add column if not exists user_id uuid references auth.users(id) on delete cascade;
+alter table public.daily_notes add column if not exists note_date date;
+alter table public.daily_notes add column if not exists priorities jsonb not null default '[]'::jsonb;
+alter table public.daily_notes add column if not exists summary_note text not null default '';
+alter table public.daily_notes add column if not exists updated_at timestamptz not null default now();
+create unique index if not exists daily_notes_user_date_idx on public.daily_notes (user_id, note_date);
+alter table public.daily_notes enable row level security;
+drop policy if exists "daily_notes_select_own" on public.daily_notes;
+create policy "daily_notes_select_own" on public.daily_notes for select using (auth.uid() = user_id);
+drop policy if exists "daily_notes_insert_own" on public.daily_notes;
+create policy "daily_notes_insert_own" on public.daily_notes for insert with check (auth.uid() = user_id);
+drop policy if exists "daily_notes_update_own" on public.daily_notes;
+create policy "daily_notes_update_own" on public.daily_notes for update using (auth.uid() = user_id) with check (auth.uid() = user_id);
+drop policy if exists "daily_notes_delete_own" on public.daily_notes;
+create policy "daily_notes_delete_own" on public.daily_notes for delete using (auth.uid() = user_id);
 -- Triggers updated_at
 drop trigger if exists set_profiles_updated_at on public.profiles;
 create trigger set_profiles_updated_at before update on public.profiles for each row execute function public.set_updated_at();
@@ -256,8 +307,10 @@ drop trigger if exists set_book_highlights_updated_at on public.book_highlights;
 create trigger set_book_highlights_updated_at before update on public.book_highlights for each row execute function public.set_updated_at();
 drop trigger if exists set_calendar_events_updated_at on public.calendar_events;
 create trigger set_calendar_events_updated_at before update on public.calendar_events for each row execute function public.set_updated_at();
+drop trigger if exists set_daily_notes_updated_at on public.daily_notes;
+create trigger set_daily_notes_updated_at before update on public.daily_notes for each row execute function public.set_updated_at();
 
--- Constraints idempotentes (por si las columnas ya existían de una versión anterior)
+-- Constraints idempotentes (por si las columnas ya existÃ­an de una versiÃ³n anterior)
 alter table public.books drop constraint if exists books_display_mode_check;
 alter table public.books add constraint books_display_mode_check
   check (display_mode in ('spine', 'cover'));
@@ -285,7 +338,7 @@ values (
 )
 on conflict (id) do nothing;
 
--- Políticas de Storage (ruta: {user_id}/books/{book_id}/{face}.webp)
+-- PolÃ­ticas de Storage (ruta: {user_id}/books/{book_id}/{face}.webp)
 drop policy if exists "book_assets_select_own" on storage.objects;
 create policy "book_assets_select_own" on storage.objects for select to authenticated
   using (bucket_id = 'book-assets' and (storage.foldername(name))[1] = auth.uid()::text);
@@ -299,3 +352,4 @@ create policy "book_assets_update_own" on storage.objects for update to authenti
 drop policy if exists "book_assets_delete_own" on storage.objects;
 create policy "book_assets_delete_own" on storage.objects for delete to authenticated
   using (bucket_id = 'book-assets' and (storage.foldername(name))[1] = auth.uid()::text);
+

@@ -1,8 +1,8 @@
 import type { PlacedFurniture } from '../store/useRoomStore';
 
-// Una biblioteca en el piso y un calendario colgado en un tramo libre de la pared izquierda.
-// rotation 270 => la cara frontal local (+Z) mira hacia +X, es decir, hacia el interior.
+// Habitaci?n inicial: solo Biblioteca 3D + Calendario mensual.
+// La ventana fija con cortinas vive en CutawayRoom.tsx.
 export const STARTER_ROOM: PlacedFurniture[] = [
-  { id: 'inicio-biblioteca', type: 'biblioteca', x: 3, z: 1, rotation: 0 },
+  { id: 'inicio-biblioteca', type: 'biblioteca', x: 3, z: 0, rotation: 0 },
   { id: 'inicio-calendario', type: 'calendario', x: 1, z: 1, rotation: 270 },
 ];

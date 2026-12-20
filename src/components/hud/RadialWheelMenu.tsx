@@ -1,0 +1,500 @@
+﻿import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import {
+  BookOpen,
+  CalendarDays,
+  ChevronLeft,
+  ChevronRight,
+  LampFloor,
+  Package,
+  Paintbrush,
+  Palette,
+  PanelLeft,
+  Pencil,
+  RotateCcw,
+  RotateCw,
+  ShoppingBag,
+  Sofa,
+  SunMoon,
+  Trash2,
+  Move,
+  UserRound,
+  X,
+  Check,
+  Plus,
+  Search,
+  Filter,
+} from 'lucide-react';
+import { CATALOG, CATALOG_BY_ID, type CatalogItem } from '../../data/catalog';
+import { useRoomStore, type LightTheme } from '../../store/useRoomStore';
+import { Mp3ClickWheel } from './Mp3ClickWheel';
+
+type Props = {
+  onOpenLibrary: () => void;
+  onOpenCalendar: () => void;
+  onOpenAccount: () => void;
+  onOpenShop: () => void;
+};
+
+type RootId = 'tienda' | 'editar' | 'luz' | 'biblioteca' | 'calendario' | 'cuenta';
+type MenuItem = {
+  id: string;
+  label: string;
+  icon: any;
+  kind: 'root' | 'action' | 'theme' | 'subcategory' | 'catalog' | 'color' | 'hand';
+  thumb?: string;
+  tint?: string | null;
+};
+
+const THEME_LABEL: Record<LightTheme, string> = { dia: 'Día', tarde: 'Tarde', noche: 'Noche' };
+const CAT_LABEL: Record<CatalogItem['categoria'], string> = {
+  funcionales: 'Funcionales',
+  mobiliario: 'Mobiliario',
+  escritorio: 'Escritorio',
+  pared: 'Pared',
+  decoracion: 'Decoración',
+};
+
+function shortestDelta(from: number, to: number) {
+  let d = to - from;
+  if (d > 180) d -= 360;
+  if (d < -180) d += 360;
+  return d;
+}
+
+export function RadialWheelMenu({ onOpenLibrary, onOpenCalendar, onOpenAccount, onOpenShop }: Props) {
+  const [open, setOpen] = useState(false);
+  const [isMobile, setIsMobile] = useState(false);
+  const [mobileIndex, setMobileIndex] = useState(0);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mql = window.matchMedia('(max-width: 767px)');
+    const apply = () => setIsMobile(mql.matches);
+    apply();
+    mql.addEventListener?.('change', apply);
+    return () => mql.removeEventListener?.('change', apply);
+  }, []);
+  const [level, setLevel] = useState<'root' | 'edit' | 'category' | 'theme' | 'account' | 'color'>('root');
+  const [activeCategory, setActiveCategory] = useState<CatalogItem['categoria'] | null>(null);
+  const [rotation, setRotation] = useState(0);
+  const [dragging, setDragging] = useState(false);
+  const dragRef = useRef<{ pointerId: number; startAngle: number; startRotation: number; moved: boolean } | null>(null);
+  const suppressClickRef = useRef(false);
+  const ringRef = useRef<HTMLDivElement | null>(null);
+
+  const menuHand = useRoomStore((s) => s.menuHand);
+  const setMenuHand = useRoomStore((s) => s.setMenuHand);
+  const mode = useRoomStore((s) => s.mode);
+  const setMode = useRoomStore((s) => s.setMode);
+  const focusMode = useRoomStore((s) => s.focusMode);
+  const setFocusMode = useRoomStore((s) => s.setFocusMode);
+  const ghost = useRoomStore((s) => s.ghost);
+  const pickCatalogItem = useRoomStore((s) => s.pickCatalogItem);
+  const selectedId = useRoomStore((s) => s.selectedId);
+  const items = useRoomStore((s) => s.items);
+  const startMoveSelected = useRoomStore((s) => s.startMoveSelected);
+  const rotateSelected = useRoomStore((s) => s.rotateSelected);
+  const removeSelected = useRoomStore((s) => s.removeSelected);
+  const setSelectedColor = useRoomStore((s) => s.setSelectedColor);
+  const resetRoom = useRoomStore((s) => s.resetRoom);
+  const setLightTheme = useRoomStore((s) => s.setLightTheme);
+  const cancelPlacement = useRoomStore((s) => s.cancelPlacement);
+  const rotateGhost = useRoomStore((s) => s.rotateGhost);
+  const selectItem = useRoomStore((s) => s.selectItem);
+
+  const selected = selectedId ? items.find((i) => i.id === selectedId) ?? null : null;
+  const selectedDef = selected ? CATALOG_BY_ID[selected.type] : null;
+
+  const rootItems: MenuItem[] = useMemo(() => ([
+    { id: 'tienda', label: 'Tienda', icon: ShoppingBag, kind: 'root' },
+    { id: 'editar', label: 'Editar', icon: Pencil, kind: 'root' },
+    { id: 'luz', label: 'Luz', icon: SunMoon, kind: 'root' },
+    { id: 'biblioteca', label: 'Biblioteca', icon: BookOpen, kind: 'root' },
+    { id: 'calendario', label: 'Calendario', icon: CalendarDays, kind: 'root' },
+    { id: 'cuenta', label: 'Cuenta', icon: UserRound, kind: 'root' },
+  ]), []);
+
+  const currentItems: MenuItem[] = useMemo(() => {
+    if (focusMode === 'calendario') {
+      return [
+        { id: 'cal-prev', label: 'Mes anterior', icon: ChevronLeft, kind: 'action' },
+        { id: 'cal-next', label: 'Mes siguiente', icon: ChevronRight, kind: 'action' },
+        { id: 'cal-today', label: 'Hoy', icon: CalendarDays, kind: 'action' },
+        { id: 'cal-add', label: 'Agregar evento', icon: Plus, kind: 'action' },
+        { id: 'cal-plan', label: 'Organizar día', icon: Pencil, kind: 'action' },
+      ];
+    }
+    if (focusMode === 'biblioteca' || focusMode === 'libro') {
+      if (focusMode === 'libro') {
+        return [
+          { id: 'book-faces', label: 'Caras 3D', icon: Package, kind: 'action' },
+          { id: 'book-notes', label: 'Notas', icon: Pencil, kind: 'action' },
+          { id: 'book-frags', label: 'Fragmentos', icon: BookOpen, kind: 'action' },
+          { id: 'book-settings', label: 'Ajustes', icon: Paintbrush, kind: 'action' },
+          { id: 'book-mode', label: 'Lomo / Frente', icon: RotateCw, kind: 'action' },
+        ];
+      }
+      return [
+        { id: 'lib-add', label: 'Agregar libro', icon: Plus, kind: 'action' },
+        { id: 'lib-scan', label: 'Escanear lomo', icon: BookOpen, kind: 'action' },
+        { id: 'lib-search', label: 'Buscar', icon: Search, kind: 'action' },
+        { id: 'lib-filter', label: 'Filtrar', icon: Filter, kind: 'action' },
+      ];
+    }
+
+    if (level === 'account') {
+      return [
+        { id: 'account-open', label: 'Mi cuenta', icon: UserRound, kind: 'action' },
+        { id: 'hand-toggle', label: menuHand === 'right' ? 'Modo zurdo' : 'Modo diestro', icon: RotateCcw, kind: 'hand' },
+      ];
+    }
+    if (level === 'theme') {
+      return (['dia', 'tarde', 'noche'] as LightTheme[]).map((t) => ({ id: t, label: THEME_LABEL[t], icon: SunMoon, kind: 'theme' as const }));
+    }
+    if (level === 'color' && selectedDef?.colorVariants?.length) {
+      return selectedDef.colorVariants.map((v) => ({ id: `color:${v.id}`, label: v.label, icon: Palette, kind: 'color' as const, tint: v.tint }));
+    }
+    if (level === 'edit') {
+      if (selectedDef) {
+        const actions: MenuItem[] = [
+          { id: 'move', label: 'Mover', icon: Move, kind: 'action' },
+          { id: 'rotate', label: 'Rotar 90°', icon: RotateCw, kind: 'action' },
+        ];
+        if (selectedDef.colorVariants && selectedDef.colorVariants.length > 0) {
+          actions.push({ id: 'color', label: 'Color', icon: Paintbrush, kind: 'action' });
+        }
+        actions.push(
+          { id: 'delete', label: 'Quitar', icon: Trash2, kind: 'action' },
+          { id: 'done', label: 'Listo', icon: Check, kind: 'action' },
+        );
+        return actions;
+      }
+      return [
+        { id: 'shop', label: 'Tienda', icon: ShoppingBag, kind: 'action' },
+        { id: 'cat-funcionales', label: 'Funcionales', icon: BookOpen, kind: 'subcategory' },
+        { id: 'cat-mobiliario', label: 'Mobiliario', icon: Sofa, kind: 'subcategory' },
+        { id: 'cat-escritorio', label: 'Escritorio', icon: Package, kind: 'subcategory' },
+        { id: 'cat-pared', label: 'Pared', icon: PanelLeft, kind: 'subcategory' },
+        { id: 'cat-decoracion', label: 'Decoración', icon: LampFloor, kind: 'subcategory' },
+        { id: 'reset', label: 'Reiniciar', icon: RotateCcw, kind: 'action' },
+      ];
+    }
+    if (level === 'category' && activeCategory) {
+      return CATALOG.filter((c) => c.categoria === activeCategory).map((c) => ({
+        id: c.id,
+        label: c.nombre,
+        icon: Package,
+        kind: 'catalog' as const,
+        thumb: c.thumbPath,
+      }));
+    }
+    return rootItems;
+  }, [focusMode, level, activeCategory, selectedDef, rootItems, menuHand]);
+
+  const visible = useMemo(() => {
+    const list = currentItems;
+    if (list.length === 0) return [] as { item: MenuItem; angle: number }[];
+    const count = list.length;
+    const step = 360 / count;
+    return list.map((item, index) => ({ item, angle: -90 + index * step + rotation }));
+  }, [currentItems, rotation]);
+
+  useEffect(() => { setRotation(0); setMobileIndex(0); }, [level, focusMode, activeCategory, selectedId]);
+
+  const forceOpen = focusMode !== 'none';
+  const isOpen = open || forceOpen;
+  const showDial = isOpen && !ghost;
+
+  const title =
+    focusMode === 'calendario' ? 'Calendario' :
+    focusMode === 'biblioteca' ? 'Biblioteca' :
+    focusMode === 'libro' ? 'Libro' :
+    level === 'edit' ? (selectedDef ? selectedDef.nombre : 'Editar habitación') :
+    level === 'category' ? (activeCategory ? CAT_LABEL[activeCategory] : 'Categoría') :
+    level === 'theme' ? 'Luz' :
+    level === 'account' ? 'Cuenta' :
+    level === 'color' ? 'Color' :
+    'Menú';
+
+  function closeAll() { setOpen(false); setLevel('root'); setActiveCategory(null); setRotation(0); }
+  function goBack() {
+    if (focusMode !== 'none') { setFocusMode('none'); return; }
+    if (level === 'color') { setLevel('edit'); return; }
+    if (level === 'category') { setLevel('edit'); setActiveCategory(null); return; }
+    if (level === 'edit' || level === 'theme' || level === 'account') { setLevel('root'); setActiveCategory(null); return; }
+    closeAll();
+  }
+
+  function onRootAction(id: RootId) {
+    if (id === 'tienda') { onOpenShop(); closeAll(); return; }
+    if (id === 'cuenta') { setLevel('account'); return; }
+    if (id === 'biblioteca') { onOpenLibrary(); closeAll(); return; }
+    if (id === 'calendario') { onOpenCalendar(); closeAll(); return; }
+    if (id === 'luz') { setLevel('theme'); return; }
+    if (id === 'editar') { setMode('editar'); setLevel('edit'); return; }
+  }
+
+  function onPick(item: MenuItem) {
+    if (suppressClickRef.current) { suppressClickRef.current = false; return; }
+    if (item.kind === 'root') return onRootAction(item.id as RootId);
+    if (item.kind === 'theme') { setLightTheme(item.id as LightTheme); return; }
+    if (item.kind === 'hand') { setMenuHand(menuHand === 'right' ? 'left' : 'right'); return; }
+    if (item.kind === 'subcategory') {
+      const cat = item.id.replace('cat-', '') as CatalogItem['categoria'];
+      setActiveCategory(cat);
+      setLevel('category');
+      return;
+    }
+    if (item.kind === 'color') {
+      const variant = item.id.replace('color:', '');
+      setSelectedColor(variant);
+      return;
+    }
+    if (item.kind === 'catalog') {
+      setMode('editar');
+      pickCatalogItem(item.id as CatalogItem['id']);
+      closeAll();
+      return;
+    }
+    if (item.kind === 'action') {
+      if (item.id === 'shop') { onOpenShop(); closeAll(); return; }
+      if (item.id === 'account-open') { onOpenAccount(); closeAll(); return; }
+      if (item.id === 'move') { startMoveSelected(); closeAll(); return; }
+      if (item.id === 'rotate') { rotateSelected(); return; }
+      if (item.id === 'color') { setLevel('color'); return; }
+      if (item.id === 'delete') { removeSelected(); return; }
+      if (item.id === 'done') { selectItem(null); setLevel('edit'); return; }
+      if (item.id === 'reset') {
+        const ok = window.confirm('¿Reiniciar la habitación a su estado inicial? Se perderán los cambios actuales.');
+        if (ok) { resetRoom(); closeAll(); }
+        return;
+      }
+      if (item.id === 'cal-prev' || item.id === 'cal-next' || item.id === 'cal-today' || item.id === 'cal-add' || item.id === 'cal-plan') {
+        window.dispatchEvent(new CustomEvent('calendar-action', { detail: item.id }));
+        if (item.id === 'cal-add' || item.id === 'cal-plan') closeAll();
+        return;
+      }
+      if (item.id.startsWith('lib-') || item.id.startsWith('book-')) {
+        window.dispatchEvent(new CustomEvent('library-action', { detail: item.id }));
+        if (item.id === 'lib-add' || item.id === 'lib-scan') closeAll();
+        return;
+      }
+    }
+  }
+
+  const sideClass = menuHand === 'left' ? 'left-3 sm:left-5' : 'right-3 sm:right-5';
+  const ringRadius = 92;
+  const center = 140;
+  const size = center * 2;
+  const itemSize = 64;
+  const count = Math.max(1, visible.length);
+  const step = 360 / count;
+
+  useEffect(() => {
+    const el = ringRef.current;
+    if (!el || !showDial) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const dir = e.deltaY > 0 ? 1 : -1;
+      setRotation((r) => r + dir * (360 / Math.max(1, count)));
+      if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+        try { (navigator as any).vibrate?.(8); } catch { /* noop */ }
+      }
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, [count, showDial]);
+
+  const onRingPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    const rect = (e.currentTarget as HTMLDivElement).getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    const angle = Math.atan2(e.clientY - cy, e.clientX - cx) * 180 / Math.PI;
+    dragRef.current = { pointerId: e.pointerId, startAngle: angle, startRotation: rotation, moved: false };
+    (e.currentTarget as HTMLDivElement).setPointerCapture(e.pointerId);
+  };
+  const onRingPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const d = dragRef.current;
+    if (!d || d.pointerId !== e.pointerId) return;
+    const rect = (e.currentTarget as HTMLDivElement).getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    const angle = Math.atan2(e.clientY - cy, e.clientX - cx) * 180 / Math.PI;
+    const delta = shortestDelta(d.startAngle, angle);
+    if (Math.abs(delta) > 6) d.moved = true;
+    if (d.moved) {
+      setDragging(true);
+      setRotation(d.startRotation + delta);
+    }
+  };
+  const onRingPointerUp = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const d = dragRef.current;
+    if (!d || d.pointerId !== e.pointerId) return;
+    if (d.moved) {
+      suppressClickRef.current = true;
+      setRotation((r) => {
+        const snapped = Math.round(r / step) * step;
+        return snapped;
+      });
+      if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+        try { (navigator as any).vibrate?.(8); } catch { /* noop */ }
+      }
+      window.setTimeout(() => { suppressClickRef.current = false; }, 0);
+    }
+    dragRef.current = null;
+    setDragging(false);
+  };
+
+  const centerLabel = (focusMode !== 'none' || level !== 'root') ? 'Volver' : 'Cerrar';
+  const CenterIcon = (focusMode !== 'none' || level !== 'root') ? ChevronLeft : X;
+
+  const mobileItems = currentItems;
+  const mobileActive = Math.min(mobileIndex, Math.max(0, mobileItems.length - 1));
+
+  return (
+    <>
+      {isMobile ? (
+        !ghost && (
+          <Mp3ClickWheel
+            items={mobileItems}
+            title={title}
+            side={menuHand}
+            open={open}
+            forceOpen={forceOpen}
+            canGoBack={focusMode !== 'none' || level !== 'root'}
+            onOpen={() => { setOpen(true); setLevel('root'); setActiveCategory(null); }}
+            onClose={closeAll}
+            onBack={goBack}
+            onSelect={(item) => onPick(item as MenuItem)}
+            activeIndex={mobileActive}
+            onActiveIndexChange={setMobileIndex}
+          />
+        )
+      ) : (
+      <div className={`pointer-events-none absolute bottom-3 z-40 sm:bottom-5 ${sideClass}`} style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}>
+        {showDial && (
+          <div className="pointer-events-auto mb-3 flex flex-col items-end gap-2">
+            <div className="max-w-[220px] rounded-full bg-white/95 px-4 py-2 shadow-lg backdrop-blur">
+              <p className="truncate text-center text-sm font-semibold" style={{ color: '#3B2F2A' }}>{title}</p>
+            </div>
+
+            <div
+              className="relative rounded-full shadow-2xl backdrop-blur"
+              style={{ width: size, height: size, backgroundColor: 'rgba(255,249,244,0.94)', touchAction: 'none' }}
+              onPointerDown={onRingPointerDown}
+              onPointerMove={onRingPointerMove}
+              onPointerUp={onRingPointerUp}
+              onPointerCancel={onRingPointerUp}
+            >
+              <div className="absolute rounded-full border" style={{ inset: 24, borderColor: '#E7D7CC' }} />
+              <div className="absolute rounded-full border" style={{ inset: 62, borderColor: '#EFE5DA' }} />
+
+              <button
+                type="button"
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={() => { if (focusMode !== 'none') { setFocusMode('none'); return; } if (level === 'root') { closeAll(); } else { goBack(); } }}
+                className="absolute left-1/2 top-1/2 flex -translate-x-1/2 -translate-y-1/2 flex-col items-center justify-center rounded-full bg-white shadow-inner"
+                style={{ width: 78, height: 78, color: '#3B2F2A' }}
+                aria-label={centerLabel}
+                title={centerLabel}
+              >
+                <CenterIcon size={22} />
+                <span className="mt-1 text-[10px] font-semibold">{centerLabel}</span>
+              </button>
+
+              {visible.map(({ item, angle }) => {
+                const x = Math.cos((angle * Math.PI) / 180) * ringRadius;
+                const y = Math.sin((angle * Math.PI) / 180) * ringRadius;
+                const Icon = item.icon;
+                const isColor = item.kind === 'color';
+                return (
+                  <button
+                    key={`${focusMode}-${level}-${activeCategory ?? 'none'}-${item.id}`}
+                    type="button"
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onClick={() => onPick(item)}
+                    className="absolute flex -translate-x-1/2 -translate-y-1/2 flex-col items-center justify-center rounded-2xl bg-white/96 shadow-md transition-transform active:scale-[0.98]"
+                    style={{ left: center + x, top: center + y, width: itemSize, height: itemSize, color: '#3B2F2A' }}
+                    aria-label={item.label}
+                    title={item.label}
+                  >
+                    <div style={{ transform: `rotate(${-rotation}deg)` }} className="flex flex-col items-center justify-center">
+                      {item.thumb ? (
+                        <img src={item.thumb} alt="" className="h-8 w-8 object-contain" draggable={false} />
+                      ) : isColor ? (
+                        <span className="h-7 w-7 rounded-full border-2" style={{ backgroundColor: item.tint ?? '#E7D8C8', borderColor: '#D9CBB8' }} />
+                      ) : (
+                        <Icon size={20} />
+                      )}
+                      <span className="mt-0.5 max-w-[60px] text-[9px] font-medium leading-[1.05] text-center whitespace-normal break-words" style={{ color: '#3B2F2A' }}>
+                        {item.label}
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+            {dragging && <p className="pr-2 text-[10px]" style={{ color: '#7A6257' }}>Soltá para ajustar</p>}
+          </div>
+        )}
+
+        {!forceOpen && !ghost && !showDial && (
+          <button
+            type="button"
+            onClick={() => { setOpen(true); setLevel('root'); setActiveCategory(null); }}
+            className="pointer-events-auto ml-auto flex h-[58px] w-[58px] items-center justify-center rounded-full shadow-xl ring-4 ring-white/70"
+            style={{ backgroundColor: '#F3DFF2', color: '#6A4E63' }}
+            aria-label="Abrir menú"
+            title="Abrir menú"
+          >
+            <span className="text-xl">☰</span>
+          </button>
+        )}
+
+        {mode === 'editar' && !open && !forceOpen && !ghost && (
+          <div className="pointer-events-auto mt-2 rounded-2xl bg-white/92 px-3 py-2 shadow backdrop-blur" style={{ color: '#5A4A56' }}>
+            <p className="text-[11px] font-medium" style={{ color: '#4F7F6B' }}>Edición activa</p>
+            <button type="button" onClick={() => { cancelPlacement(); setMode('habitacion'); }} className="mt-1 min-h-[36px] rounded-lg px-2 text-[11px] underline" style={{ color: '#6A5A66' }}>
+              Salir de edición
+            </button>
+          </div>
+        )}
+      </div>
+      )}
+
+{ghost && (
+        <div className="pointer-events-none absolute bottom-4 left-1/2 z-40 w-[min(560px,calc(100vw-24px))] -translate-x-1/2" style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}>
+          <div className="pointer-events-auto rounded-2xl border bg-white/95 px-3 py-3 shadow-xl backdrop-blur" style={{ borderColor: '#E6D8C8' }}>
+            <p className="mb-2 text-center text-xs font-medium" style={{ color: '#6F5A50' }}>
+              Tocá el piso para colocar · en superficie se apoya sobre un mueble
+            </p>
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <button type="button" onClick={() => useRoomStore.getState().confirmPlacement()} className="min-h-[42px] rounded-xl px-4 text-sm font-semibold" style={{ backgroundColor: ghost.valid ? '#C96D52' : '#D8CDC2', color: ghost.valid ? '#FFF8F3' : '#7A6A62' }}>
+                Colocar
+              </button>
+              <button type="button" onClick={() => rotateGhost()} className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border px-4 text-sm font-semibold" style={{ borderColor: '#D9CBB8', color: '#3B2F2A', backgroundColor: '#FFF9F3' }}>
+                <RotateCw size={16} /> Rotar (R)
+              </button>
+              {(() => {
+                const def = CATALOG_BY_ID[ghost.type];
+                if (!def?.colorVariants?.length) return null;
+                return (
+                  <div className="flex items-center gap-1.5 rounded-xl border px-2 py-1.5" style={{ borderColor: '#D9CBB8', backgroundColor: '#FFF9F3' }}>
+                    <span className="px-1 text-xs font-medium" style={{ color: '#6F5A50' }}>Color</span>
+                    {def.colorVariants.map((v) => (
+                      <button key={v.id} type="button" onClick={() => useRoomStore.setState((s) => s.ghost ? ({ ghost: { ...s.ghost, colorVariant: v.id } }) : s)} className="h-8 w-8 rounded-full border-2" style={{ backgroundColor: v.tint ?? '#E7D8C8', borderColor: (ghost.colorVariant ?? def.defaultColor) === v.id ? '#C96D52' : '#D9CBB8' }} aria-label={`Color ${v.label}`} title={v.label} />
+                    ))}
+                  </div>
+                );
+              })()}
+              <button type="button" onClick={() => { cancelPlacement(); }} className="min-h-[42px] rounded-xl border px-4 text-sm font-semibold" style={{ borderColor: '#D9CBB8', color: '#6F5A50', backgroundColor: '#FFFFFF' }}>
+                Cancelar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}

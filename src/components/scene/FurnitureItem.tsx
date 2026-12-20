@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+﻿import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ThreeEvent } from '@react-three/fiber';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
@@ -8,6 +8,7 @@ import { getFootprint, getPlacementWorldPosition, type GridPlacement } from '../
 import { useReducedMotion } from '../../lib/motion';
 import { LibraryShelfModel } from './models/LibraryShelfModel';
 import { CalendarModel3D } from './models/CalendarModel3D';
+import { ModelAssetWrapper } from './ModelAssetWrapper';
 
 type Props = {
   item: PlacedFurniture;
@@ -21,6 +22,8 @@ export function FurnitureItem({ item, onOpenLibrary, onOpenCalendar }: Props) {
   const movingItemId = useRoomStore((s) => s.movingItemId);
   const activeCatalogId = useRoomStore((s) => s.activeCatalogId);
   const selectItem = useRoomStore((s) => s.selectItem);
+  const items = useRoomStore((s) => s.items);
+  const focusMode = useRoomStore((s) => s.focusMode);
   const group = useRef<THREE.Group>(null);
   const pop = useRef(0);
   const [hovered, setHovered] = useState(false);
@@ -32,9 +35,28 @@ export function FurnitureItem({ item, onOpenLibrary, onOpenCalendar }: Props) {
   const isPlacing = !!activeCatalogId || !!movingItemId;
 
   const position = useMemo(() => {
+    if (def.capa === 'surface' && item.parentId) {
+      const host = items.find((i) => i.id === item.parentId);
+      if (host) {
+        const hostDef = CATALOG_BY_ID[host.type];
+        const hostPos = getPlacementWorldPosition(host, hostDef);
+        const rot = (host.rotation * Math.PI) / 180;
+        const ox = item.surfaceOffsetX ?? 0;
+        const oz = item.surfaceOffsetZ ?? 0;
+        const wx = ox * Math.cos(rot) + oz * Math.sin(rot);
+        const wz = -ox * Math.sin(rot) + oz * Math.cos(rot);
+        // altura aproximada por tipo de host
+        const hostH = hostDef.id === 'desk' || hostDef.id === 'deskCorner' ? 0.76
+          : hostDef.id.includes('cabinetTelevision') ? 0.6
+          : hostDef.id.includes('tableCoffee') ? 0.42
+          : hostDef.id === 'tableRound' ? 0.72
+          : 0.78;
+        return [hostPos[0] + wx, hostH, hostPos[2] + wz] as [number, number, number];
+      }
+    }
     const placement: GridPlacement = { type: item.type, x: item.x, z: item.z, rotation: item.rotation };
     return getPlacementWorldPosition(placement, def);
-  }, [def, item.id, item.type, item.x, item.z, item.rotation]);
+  }, [def, item, items]);
 
   const handleClick = useCallback(
     (e: ThreeEvent<MouseEvent>) => {
@@ -85,29 +107,44 @@ export function FurnitureItem({ item, onOpenLibrary, onOpenCalendar }: Props) {
     g.rotation.x = THREE.MathUtils.damp(g.rotation.x, tilt, 8, delta);
   });
 
+  // Ocultar muebles que tapan el foco (heur?stica simple por posici?n)
+  let occluded = false;
+  if (focusMode === 'biblioteca' && item.type !== 'biblioteca') {
+    // desk/chair/laptop area in front of shelf
+    if (position[2] > -1.2 && position[0] > -0.5 && position[0] < 3.0) occluded = true;
+  }
+  if (focusMode === 'calendario' && item.type !== 'calendario') {
+    if (position[0] < -1.0 && position[2] < 1.5) occluded = true;
+  }
   const ghostProps = isMoving ? { ghost: true, valid: true } : { ghost: false, valid: true };
   const content =
     item.type === 'biblioteca' ? (
       <LibraryShelfModel {...ghostProps} />
-    ) : (
+    ) : item.type === 'calendario' ? (
       <CalendarModel3D {...ghostProps} />
+    ) : (
+      <ModelAssetWrapper item={def} colorVariant={item.colorVariant} {...ghostProps} />
     );
 
   const footprint = getFootprint(def, item);
   const ringW = footprint.width * 0.5 + 0.08;
   const ringD = footprint.depth * 0.5 + 0.08;
+  const rot = def.capa === 'surface' && item.parentId
+    ? -(((items.find((i) => i.id === item.parentId)?.rotation ?? 0) + item.rotation) * Math.PI) / 180
+    : -(item.rotation * Math.PI) / 180;
 
   return (
     <group
       ref={group}
       position={position}
-      rotation={[0, -(item.rotation * Math.PI) / 180, 0]}
-      onClick={handleClick}
-      onPointerOver={handleOver}
-      onPointerOut={handleOut}
+      rotation={[0, rot, 0]}
+      onClick={occluded ? undefined : handleClick}
+      onPointerOver={occluded ? undefined : handleOver}
+      onPointerOut={occluded ? undefined : handleOut}
+      visible={!occluded}
     >
       {content}
-      {def.capa === 'floor' && (isSelected || (hovered && mode === 'editar' && !movingItemId)) && !isMoving && (
+      {def.capa !== 'wall' && def.capa !== 'surface' && (isSelected || (hovered && mode === 'editar' && !movingItemId)) && !isMoving && (
         <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.012, 0]}>
           <planeGeometry args={[ringW, ringD]} />
           <meshBasicMaterial

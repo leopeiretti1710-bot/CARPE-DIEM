@@ -23,3 +23,8 @@ pnpm-debug.log*
 
 # jetbrains setting folder
 .idea/
+
+# Kenney source package (extracted assets are copied selectively into public/)
+_assets/
+*.zip
+kenney_furniture-kit/

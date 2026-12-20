@@ -19,6 +19,7 @@ export type LibraryBook = {
   user_id: string;
   title: string;
   author: string;
+  isbn: string | null;
   cover_path: string | null;
   model_path: string | null;
   notes: string;
@@ -36,9 +37,13 @@ export type LibraryBook = {
   width_cm: number | null;
   height_cm: number | null;
   thickness_cm: number | null;
+  share_community_faces: boolean;
   created_at?: string;
   updated_at?: string;
 };
+
+export type CalendarPriority = 'low' | 'normal' | 'high';
+export type CalendarBlockType = 'event' | 'task' | 'focus';
 
 export type CalendarEvent = {
   id: string;
@@ -46,7 +51,21 @@ export type CalendarEvent = {
   title: string;
   event_date: string; // YYYY-MM-DD
   notes: string;
+  event_time?: string | null; // HH:mm
+  duration_minutes?: number | null;
+  priority?: CalendarPriority;
+  block_type?: CalendarBlockType;
+  completed?: boolean;
   created_at?: string;
+  updated_at?: string;
+};
+
+export type DailyNote = {
+  id: string;
+  user_id: string;
+  note_date: string; // YYYY-MM-DD
+  priorities: string[];
+  summary_note: string;
   updated_at?: string;
 };
 
@@ -106,6 +125,8 @@ export function emptyBook(userId: string): LibraryBook {
     width_cm: null,
     height_cm: null,
     thickness_cm: null,
+    isbn: null,
+    share_community_faces: false,
   };
 }
 
@@ -118,3 +139,11 @@ export function localUserId(): string {
   }
   return id;
 }
+
+
+export const DEMO_BOOKS: LibraryBook[] = [
+  { ...emptyBook('demo'), id: 'demo-1', title: 'La casa luminosa', author: 'Ana F. R?os', status: 'leyendo', display_mode: 'spine', shelf_position: 0, notes: 'Un libro de ejemplo para probar la biblioteca.', page_count: 224 },
+  { ...emptyBook('demo'), id: 'demo-2', title: 'Taller de cer?mica', author: 'M. Soler', status: 'por_leer', display_mode: 'spine', shelf_position: 1, notes: '', page_count: 160 },
+  { ...emptyBook('demo'), id: 'demo-3', title: 'Diario de viaje', author: 'L. Pereyra', status: 'leido', display_mode: 'spine', shelf_position: 2, notes: '', page_count: 312 },
+  { ...emptyBook('demo'), id: 'demo-4', title: 'Cocina de estaci?n', author: 'J. Molina', status: 'por_leer', display_mode: 'spine', shelf_position: 3, notes: '', page_count: 198 },
+];

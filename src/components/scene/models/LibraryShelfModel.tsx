@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ThreeEvent } from '@react-three/fiber';
-import { useFrame } from '@react-three/fiber';
+import { useFrame, useThree } from '@react-three/fiber';
 import { RoundedBox } from '@react-three/drei';
 import * as THREE from 'three';
-import { useLibraryStore } from '../../../store/useLibraryStore';
+import { useLibraryStore, BOOKS_PER_SHELF, SHELF_COUNT, positionFromSlot, slotFromPosition } from '../../../store/useLibraryStore';
 import { useRoomStore } from '../../../store/useRoomStore';
-import { emptyBook, FACE_FIELDS, type BookFace, type LibraryBook } from '../../../data/library';
+import { DEMO_BOOKS, FACE_FIELDS, type BookFace, type LibraryBook } from '../../../data/library';
 import { makeTexture, roundedRect } from '../../../lib/canvas';
 import { useReducedMotion } from '../../../lib/motion';
 
@@ -22,387 +22,491 @@ const PALETTES: Palette[] = [
   { main: '#D98F6A', dark: '#A96A4A', accent: '#F9E6D7', text: '#FFF8F1' },
 ];
 
-const SHELF_CENTERS = [0.12, 0.62, 1.12, 1.62];
-const SHELF_TOPS = SHELF_CENTERS.map((y) => y + 0.04);
+const SHELF_CENTERS_Y = [0.42, 1.02];
+const SHELF_WIDTH = 1.62;
+const BOOK_H = 0.56;
+const BOOK_D = 0.3;
+const SLOT_W = SHELF_WIDTH / BOOKS_PER_SHELF;
+const SHELF_START_X = -SHELF_WIDTH / 2 + SLOT_W / 2;
+
 const noRaycast = () => {};
 
-function hashString(value: string): number {
-  let hash = 0;
-  for (let i = 0; i < value.length; i++) hash = (hash * 31 + value.charCodeAt(i)) | 0;
-  return Math.abs(hash);
+function hash(value: string): number {
+  let h = 0;
+  for (let i = 0; i < value.length; i++) h = (h * 31 + value.charCodeAt(i)) >>> 0;
+  return h;
 }
 
 function paletteFor(book: LibraryBook): Palette {
-  return PALETTES[hashString(`${book.id}|${book.title}`) % PALETTES.length];
+  return PALETTES[hash(book.id || book.title) % PALETTES.length];
 }
 
-function bookDimensions(book: LibraryBook) {
-  return {
-    height: Math.max(0.25, Math.min(0.46, (book.height_cm ?? 21) / 50)),
-    thickness: Math.max(0.038, Math.min(0.14, (book.thickness_cm ?? 4) / 90)),
-    width: Math.max(0.17, Math.min(0.3, (book.width_cm ?? 15) / 80)),
-  };
+function sizeFor(book: LibraryBook): [number, number, number] {
+  const h = (book.height_cm ? book.height_cm / 35 : 0.95) * BOOK_H;
+  const w = (book.thickness_cm ? book.thickness_cm / 8 : 0.2) * 0.34;
+  const d = (book.width_cm ? book.width_cm / 24 : 0.9) * BOOK_D;
+  return [THREE.MathUtils.clamp(w, 0.08, 0.18), THREE.MathUtils.clamp(h, 0.42, 0.62), THREE.MathUtils.clamp(d, 0.2, 0.34)];
 }
 
-function dimensionsForScale(book: LibraryBook) {
-  const { width, thickness } = bookDimensions(book);
-  return book.display_mode === 'cover' ? width : thickness;
+function getFaceUrl(faceUrls: Record<string, string>, bookId: string, face: BookFace): string | null {
+  return faceUrls[`${bookId}:${face}`] ?? null;
 }
 
-function wrapText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string[] {
-  const words = text.trim().split(/\s+/);
-  const lines: string[] = [];
-  let current = '';
-  for (const word of words) {
-    const next = current ? `${current} ${word}` : word;
-    if (ctx.measureText(next).width > maxWidth && current) {
-      lines.push(current);
-      current = word;
-    } else {
-      current = next;
-    }
-  }
-  if (current) lines.push(current);
-  return lines;
+function bookLayout(book: LibraryBook, displayIndex: number) {
+  const slot = slotFromPosition(book.shelf_position);
+  const [w, h] = sizeFor(book);
+  return { slot, x: SHELF_START_X + slot.index * SLOT_W, y: SHELF_CENTERS_Y[slot.shelf] + h / 2 + 0.01, z: 0.05, w, h, displayIndex };
 }
 
-function makeSpineTexture(book: LibraryBook, palette: Palette): THREE.CanvasTexture {
-  return makeTexture(256, 512, (ctx) => {
-    ctx.fillStyle = palette.main;
-    ctx.fillRect(0, 0, 256, 512);
-    roundedRect(ctx, 10, 10, 236, 492, 16);
-    ctx.strokeStyle = palette.accent;
-    ctx.lineWidth = 5;
-    ctx.stroke();
-    ctx.fillStyle = palette.accent;
-    ctx.fillRect(18, 42, 220, 10);
-    ctx.fillRect(18, 460, 220, 10);
-    ctx.save();
-    ctx.translate(128, 260);
-    ctx.rotate(-Math.PI / 2);
-    ctx.fillStyle = palette.text;
-    ctx.font = 'bold 34px system-ui, sans-serif';
-    ctx.textAlign = 'center';
-    const title = book.title || 'Libro';
-    ctx.fillText(title.length > 22 ? `${title.slice(0, 21)}…` : title, 0, 0);
-    ctx.font = '20px system-ui, sans-serif';
-    ctx.fillStyle = palette.accent;
-    ctx.fillText((book.author || '').slice(0, 24), 0, 34);
-    ctx.restore();
-    ctx.fillStyle = palette.dark;
-    ctx.beginPath();
-    ctx.arc(128, 428, 18, 0, Math.PI * 2);
-    ctx.fill();
-  });
+function slotPosition(shelf: number, index: number) {
+  return { x: SHELF_START_X + index * SLOT_W, y: SHELF_CENTERS_Y[shelf] + BOOK_H / 2 + 0.01, z: 0.05 };
 }
 
-function makeCoverTexture(book: LibraryBook, palette: Palette): THREE.CanvasTexture {
-  return makeTexture(384, 512, (ctx) => {
-    const gradient = ctx.createLinearGradient(0, 0, 384, 512);
-    gradient.addColorStop(0, palette.main);
-    gradient.addColorStop(1, palette.dark);
-    ctx.fillStyle = gradient;
-    ctx.fillRect(0, 0, 384, 512);
-    ctx.fillStyle = palette.accent;
-    ctx.globalAlpha = 0.32;
-    ctx.beginPath();
-    ctx.arc(300, 120, 88, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.globalAlpha = 1;
-    ctx.fillStyle = palette.text;
-    ctx.font = 'bold 40px system-ui, sans-serif';
-    ctx.textAlign = 'left';
-    const lines = wrapText(ctx, book.title || 'Libro', 300).slice(0, 4);
-    lines.forEach((line, i) => ctx.fillText(line, 34, 180 + i * 48));
-    ctx.fillStyle = palette.accent;
-    ctx.font = '22px system-ui, sans-serif';
-    ctx.fillText((book.author || 'Autor desconocido').slice(0, 30), 34, 420);
-    ctx.fillRect(34, 440, 120, 5);
-  });
-}
-
-function makePagesTexture(): THREE.CanvasTexture {
-  return makeTexture(128, 256, (ctx) => {
-    ctx.fillStyle = '#F4E9D8';
-    ctx.fillRect(0, 0, 128, 256);
-    for (let y = 8; y < 256; y += 7) {
-      ctx.strokeStyle = y % 14 === 0 ? 'rgba(150,116,86,0.28)' : 'rgba(255,255,255,0.55)';
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(6, y);
-      ctx.lineTo(122, y);
-      ctx.stroke();
-    }
-  });
-}
-
-function BookBox({ book, ghost }: { book: LibraryBook; ghost?: boolean }) {
+function useFaceTextures(book: LibraryBook) {
   const faceUrls = useLibraryStore((s) => s.faceUrls);
-  const reducedMotion = useReducedMotion();
-  const group = useRef<THREE.Group>(null);
-  const [hovered, setHovered] = useState(false);
-  const [realTextures, setRealTextures] = useState<Partial<Record<BookFace, THREE.Texture>>>({});
-  const loadedRef = useRef<Partial<Record<BookFace, THREE.Texture>>>({});
-
-  const palette = useMemo(() => paletteFor(book), [book.id, book.title]);
-  const procedural = useMemo(
-    () => ({
-      spine: makeSpineTexture(book, palette),
-      cover: makeCoverTexture(book, palette),
-      pages: makePagesTexture(),
-    }),
-    [book.id, book.title, palette],
-  );
-
-  useEffect(
-    () => () => {
-      procedural.spine.dispose();
-      procedural.cover.dispose();
-      procedural.pages.dispose();
-    },
-    [procedural],
-  );
+  const [textures, setTextures] = useState<Partial<Record<BookFace, THREE.Texture>>>({});
 
   useEffect(() => {
-    const loader = new THREE.TextureLoader();
-    let alive = true;
-    loadedRef.current = {};
-    setRealTextures({});
-    (Object.keys(FACE_FIELDS) as BookFace[]).forEach((face) => {
-      const url = faceUrls[`${book.id}:${face}`];
-      if (!url) return;
-      loader.load(url, (texture) => {
-        if (!alive) {
-          texture.dispose();
-          return;
-        }
-        texture.colorSpace = THREE.SRGBColorSpace;
-        texture.anisotropy = 4;
-        loadedRef.current[face] = texture;
-        setRealTextures({ ...loadedRef.current });
+    let cancelled = false;
+    const entries = (Object.keys(FACE_FIELDS) as BookFace[])
+      .map((face) => [face, getFaceUrl(faceUrls, book.id, face)] as const)
+      .filter(([, url]) => !!url) as [BookFace, string][];
+
+    if (entries.length === 0) {
+      setTextures((prev) => {
+        Object.values(prev).forEach((t) => t?.dispose());
+        return {};
       });
-    });
-    return () => {
-      alive = false;
-      Object.values(loadedRef.current).forEach((texture) => texture?.dispose());
-      loadedRef.current = {};
-    };
-  }, [book.id, faceUrls]);
+      return;
+    }
+
+    const loader = new THREE.TextureLoader();
+    Promise.all(
+      entries.map(async ([face, url]) => {
+        const tex = await loader.loadAsync(url);
+        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.anisotropy = 4;
+        tex.needsUpdate = true;
+        return [face, tex] as const;
+      }),
+    ).then((loaded) => {
+      if (cancelled) { loaded.forEach(([, t]) => t.dispose()); return; }
+      setTextures((prev) => {
+        Object.values(prev).forEach((t) => t?.dispose());
+        const next: Partial<Record<BookFace, THREE.Texture>> = {};
+        for (const [face, tex] of loaded) next[face] = tex;
+        return next;
+      });
+    }).catch(() => { /* keep fallbacks */ });
+
+    return () => { cancelled = true; };
+  }, [book.id, book.cover_path, book.spine_path, book.back_cover_path, book.edge_path, book.top_path, book.bottom_path, faceUrls]);
+
+  useEffect(() => () => { Object.values(textures).forEach((t) => t?.dispose()); }, []);
+  return textures;
+}
+
+function BookMesh({
+  book,
+  selected,
+  ghost,
+  valid,
+  interactive,
+  dragging,
+  dragOffset,
+  hovered,
+  onHover,
+  onClickBook,
+  onDragStart,
+}: {
+  book: LibraryBook;
+  selected: boolean;
+  ghost?: boolean;
+  valid?: boolean;
+  interactive: boolean;
+  dragging: boolean;
+  dragOffset: [number, number, number] | null;
+  hovered: boolean;
+  onHover: (id: string | null) => void;
+  onClickBook: (book: LibraryBook) => void;
+  onDragStart: (book: LibraryBook, e: ThreeEvent<PointerEvent>) => void;
+}) {
+  const textures = useFaceTextures(book);
+  const reducedMotion = useReducedMotion();
+  const group = useRef<THREE.Group>(null);
+  const layout = useMemo(() => bookLayout(book, 0), [book]);
+  const [w, h, d] = sizeFor(book);
+  const palette = paletteFor(book);
+  const showCover = book.display_mode === 'cover';
+  const longPressRef = useRef<number | null>(null);
+  const downRef = useRef<{ x: number; y: number; id: number; time: number } | null>(null);
+  const movedRef = useRef(false);
 
   useFrame((_, delta) => {
-    if (!group.current || reducedMotion || ghost) return;
-    const target = hovered ? 0.085 : 0;
-    group.current.position.z = THREE.MathUtils.damp(group.current.position.z, target, 9, delta);
+    const g = group.current;
+    if (!g) return;
+    const baseX = layout.x + (dragOffset ? dragOffset[0] : 0);
+    const baseY = layout.y + (dragOffset ? dragOffset[1] : 0);
+    const baseZ = layout.z + (dragOffset ? dragOffset[2] : 0);
+    const hoverSlide = !dragging && hovered && interactive ? 0.12 : 0;
+    const lift = dragging ? 0.12 : 0;
+    const targetX = baseX;
+    const targetY = baseY + lift;
+    const targetZ = baseZ + hoverSlide + (dragging ? 0.16 : 0);
+    const k = reducedMotion ? 1 : 1 - Math.exp(-delta * (dragging ? 18 : 10));
+    g.position.x += (targetX - g.position.x) * k;
+    g.position.y += (targetY - g.position.y) * k;
+    g.position.z += (targetZ - g.position.z) * k;
+    const s = dragging ? 1.06 : (hovered && interactive ? 1.02 : 1);
+    g.scale.setScalar(THREE.MathUtils.damp(g.scale.x, s, 12, delta));
   });
 
-  const { height, thickness, width } = bookDimensions(book);
-  const scaleX = book.display_mode === 'cover' ? width : thickness;
-  const scaleZ = book.display_mode === 'cover' ? thickness : width;
-  const frontFace: BookFace = book.display_mode === 'cover' ? 'cover' : 'spine';
-  const frontTexture = realTextures[frontFace] ?? procedural[frontFace];
-  const edgeTexture = realTextures.edge ?? procedural.pages;
+  const fallbackCover = useMemo(() => {
+    return makeTexture(512, 768, (ctx) => {
+      roundedRect(ctx, 0, 0, 512, 768, 40);
+      const grad = ctx.createLinearGradient(0, 0, 0, 768);
+      grad.addColorStop(0, palette.main);
+      grad.addColorStop(1, palette.dark);
+      ctx.fillStyle = grad; ctx.fill();
+      ctx.strokeStyle = palette.accent; ctx.lineWidth = 12; ctx.stroke();
+      ctx.strokeStyle = 'rgba(255,255,255,0.16)'; ctx.lineWidth = 6;
+      ctx.strokeRect(54, 54, 512 - 108, 768 - 108);
+      ctx.fillStyle = palette.text;
+      ctx.font = 'bold 56px Georgia, serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+      const words = (book.title || 'Libro').split(/\s+/); const lines: string[] = []; let line = '';
+      for (const word of words) {
+        const test = line ? line + ' ' + word : word;
+        if (ctx.measureText(test).width > 512 - 130 && line) { lines.push(line); line = word; } else line = test;
+      }
+      if (line) lines.push(line);
+      lines.slice(0, 4).forEach((l, i) => ctx.fillText(l, 64, 110 + i * 72));
+      ctx.fillStyle = 'rgba(255,255,255,0.86)'; ctx.font = '28px Georgia, serif';
+      ctx.fillText((book.author || 'Autor').slice(0, 28), 64, 768 - 120);
+    });
+  }, [book.author, book.title, palette]);
 
-  const over = (e: ThreeEvent<PointerEvent>) => {
-    if (ghost) return;
+  const fallbackSpine = useMemo(() => {
+    return makeTexture(128, 768, (ctx) => {
+      const grad = ctx.createLinearGradient(0, 0, 0, 768);
+      grad.addColorStop(0, palette.dark); grad.addColorStop(1, palette.main);
+      ctx.fillStyle = grad; ctx.fillRect(0, 0, 128, 768);
+      ctx.fillStyle = palette.accent; ctx.fillRect(18, 42, 128 - 36, 14); ctx.fillRect(18, 768 - 56, 128 - 36, 14);
+      ctx.save(); ctx.translate(128 / 2, 768 / 2); ctx.rotate(-Math.PI / 2);
+      ctx.fillStyle = palette.text; ctx.font = 'bold 38px Georgia, serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText((book.title || 'Libro').slice(0, 26), 0, 0);
+      ctx.restore();
+    });
+  }, [book.title, palette]);
+
+  useEffect(() => () => { fallbackCover.dispose(); fallbackSpine.dispose(); }, [fallbackCover, fallbackSpine]);
+
+  const coverMat = textures.cover ?? fallbackCover;
+  const spineMat = textures.spine ?? fallbackSpine;
+  const backMat = textures.back_cover ?? coverMat;
+  const edgeMat = textures.edge ?? null;
+  const topMat = textures.top ?? null;
+  const bottomMat = textures.bottom ?? null;
+  const materialColor = ghost ? (valid ? '#D8F2D8' : '#F2CFCF') : palette.dark;
+  const baseColor = ghost ? (valid ? '#D8F2D8' : '#F2CFCF') : '#EFE3D1';
+
+  const clearLongPress = () => { if (longPressRef.current) { window.clearTimeout(longPressRef.current); longPressRef.current = null; } };
+
+  const handlePointerDown = (e: ThreeEvent<PointerEvent>) => {
+    if (!interactive || ghost) return;
     e.stopPropagation();
-    setHovered(true);
+    (e.target as HTMLElement | undefined);
+    downRef.current = { x: e.clientX, y: e.clientY, id: e.pointerId, time: performance.now() };
+    movedRef.current = false;
+    clearLongPress();
+    longPressRef.current = window.setTimeout(() => {
+      if (!downRef.current || movedRef.current) return;
+      try { navigator.vibrate?.(18); } catch { /* noop */ }
+      onDragStart(book, e);
+      clearLongPress();
+    }, 350);
   };
-  const out = (e: ThreeEvent<PointerEvent>) => {
-    e.stopPropagation();
-    setHovered(false);
+
+  const handlePointerMove = (e: ThreeEvent<PointerEvent>) => {
+    if (!downRef.current || downRef.current.id !== e.pointerId) return;
+    const dx = e.clientX - downRef.current.x;
+    const dy = e.clientY - downRef.current.y;
+    if (Math.hypot(dx, dy) > 8) { movedRef.current = true; clearLongPress(); }
+  };
+
+  const handlePointerUp = (e: ThreeEvent<PointerEvent>) => {
+    if (!interactive || ghost) return;
+    if (!downRef.current || downRef.current.id !== e.pointerId) return;
+    const elapsed = performance.now() - downRef.current.time;
+    const wasMoved = movedRef.current;
+    clearLongPress();
+    downRef.current = null;
+    if (!wasMoved && elapsed < 320 && !dragging) {
+      e.stopPropagation();
+      onClickBook(book);
+    }
   };
 
   return (
-    <group ref={group} onPointerOver={over} onPointerOut={out}>
-      <RoundedBox args={[scaleX, height, scaleZ]} radius={0.012} smoothness={3} position={[0, height / 2, 0]} castShadow receiveShadow>
-        <meshStandardMaterial
-          color={ghost ? '#A9E5D8' : palette.dark}
-          roughness={0.74}
-          transparent={ghost}
-          opacity={ghost ? 0.6 : 1}
-        />
-      </RoundedBox>
-      <mesh position={[0, height / 2, scaleZ / 2 + 0.004]} raycast={noRaycast}>
-        <planeGeometry args={[scaleX * 0.92, height * 0.94]} />
-        <meshBasicMaterial map={frontTexture} transparent={ghost} opacity={ghost ? 0.6 : 1} toneMapped={false} />
+    <group
+      ref={group}
+      position={[layout.x, layout.y, layout.z]}
+      onPointerOver={(e) => { if (!interactive) return; e.stopPropagation(); onHover(book.id); }}
+      onPointerOut={(e) => { e.stopPropagation(); onHover(null); }}
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={handlePointerUp}
+      onPointerCancel={() => { clearLongPress(); downRef.current = null; }}
+    >
+      <mesh castShadow receiveShadow>
+        <boxGeometry args={[w, h, d]} />
+        <meshStandardMaterial attach="material-0" color={materialColor} roughness={0.78} metalness={0.04} map={showCover ? backMat : spineMat} />
+        <meshStandardMaterial attach="material-1" color={materialColor} roughness={0.78} metalness={0.04} map={showCover ? coverMat : edgeMat ?? undefined} />
+        <meshStandardMaterial attach="material-2" color={baseColor} roughness={0.9} map={topMat ?? undefined} />
+        <meshStandardMaterial attach="material-3" color={baseColor} roughness={0.9} map={bottomMat ?? undefined} />
+        <meshStandardMaterial attach="material-4" color={materialColor} roughness={0.78} metalness={0.04} map={showCover ? spineMat : coverMat} />
+        <meshStandardMaterial attach="material-5" color={materialColor} roughness={0.78} metalness={0.04} map={showCover ? edgeMat ?? spineMat : backMat} />
       </mesh>
-      <mesh position={[scaleX / 2 + 0.003, height / 2, 0]} rotation={[0, Math.PI / 2, 0]} raycast={noRaycast}>
-        <planeGeometry args={[scaleZ * 0.8, height * 0.9]} />
-        <meshBasicMaterial map={edgeTexture} transparent={ghost} opacity={ghost ? 0.6 : 1} toneMapped={false} />
-      </mesh>
-      {!ghost && (
-        <mesh position={[0, 0.003, 0]} rotation={[-Math.PI / 2, 0, 0]} raycast={noRaycast}>
-          <planeGeometry args={[scaleX * 1.4, scaleZ * 1.25]} />
-          <meshBasicMaterial color="#4B3340" transparent opacity={0.1} depthWrite={false} />
+      {(selected || hovered || dragging) && (
+        <mesh raycast={noRaycast} position={[0, 0, 0]}>
+          <boxGeometry args={[w + 0.02, h + 0.02, d + 0.02]} />
+          <meshBasicMaterial color={dragging ? '#9FE7D8' : '#FFE7A8'} transparent opacity={dragging ? 0.22 : 0.12} depthWrite={false} />
         </mesh>
       )}
     </group>
   );
 }
 
-function PlantDecoration() {
-  const group = useRef<THREE.Group>(null);
-  const reducedMotion = useReducedMotion();
-  useFrame(({ clock }) => {
-    if (!group.current || reducedMotion) return;
-    group.current.rotation.z = Math.sin(clock.getElapsedTime() * 0.7) * 0.045;
-  });
-
-  return (
-    <group position={[-0.76, 1.93, 0.04]}>
-      <RoundedBox args={[0.2, 0.16, 0.18]} radius={0.035} position={[0, 0.08, 0]} castShadow>
-        <meshStandardMaterial color="#C8785D" roughness={0.8} />
-      </RoundedBox>
-      <group ref={group} position={[0, 0.16, 0]}>
-        {[
-          { x: -0.07, y: 0.13, s: 0.09, r: 0.3 },
-          { x: 0.06, y: 0.17, s: 0.1, r: -0.35 },
-          { x: 0, y: 0.24, s: 0.085, r: 0.1 },
-        ].map((leaf, i) => (
-          <mesh key={i} position={[leaf.x, leaf.y, 0]} rotation={[0, 0, leaf.r]} scale={[leaf.s * 0.55, leaf.s, leaf.s * 0.4]} castShadow>
-            <sphereGeometry args={[1, 10, 8]} />
-            <meshStandardMaterial color={i === 1 ? '#6BAE75' : '#5E9C68'} roughness={0.85} />
-          </mesh>
-        ))}
-      </group>
-      {[0, 1, 2].map((i) => (
-        <mesh key={i} position={[-0.09 - i * 0.005, -0.03 - i * 0.09, 0.02]} scale={[0.045, 0.07, 0.045]} castShadow>
-          <sphereGeometry args={[1, 8, 6]} />
-          <meshStandardMaterial color="#7FBE7E" roughness={0.85} />
-        </mesh>
-      ))}
-    </group>
-  );
-}
-
-function CupDecoration() {
-  return (
-    <group position={[0.78, 1.93, 0.04]}>
-      <mesh position={[0, 0.07, 0]} castShadow>
-        <cylinderGeometry args={[0.065, 0.055, 0.14, 14]} />
-        <meshStandardMaterial color="#FFF3E4" roughness={0.7} />
-      </mesh>
-      <mesh position={[0.075, 0.08, 0]} rotation={[0, Math.PI / 2, 0]}>
-        <torusGeometry args={[0.038, 0.012, 8, 14]} />
-        <meshStandardMaterial color="#FFF3E4" roughness={0.7} />
-      </mesh>
-      <mesh position={[0, 0.142, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-        <circleGeometry args={[0.056, 14]} />
-        <meshStandardMaterial color="#8A5A3C" roughness={0.9} />
-      </mesh>
-    </group>
-  );
-}
-
-type DemoSeed = Pick<LibraryBook, 'title' | 'author' | 'height_cm' | 'thickness_cm' | 'width_cm' | 'display_mode'>;
-
-const DEMO_SEEDS: DemoSeed[] = [
-  { title: 'El jardín secreto', author: 'A. Rural', height_cm: 22, thickness_cm: 4, width_cm: 15, display_mode: 'spine' },
-  { title: 'Café y lluvia', author: 'M. Solís', height_cm: 20, thickness_cm: 3, width_cm: 14, display_mode: 'spine' },
-  { title: 'Mapas de papel', author: 'L. Vega', height_cm: 24, thickness_cm: 5, width_cm: 16, display_mode: 'spine' },
-  { title: 'Pequeñas rutinas', author: 'N. Díaz', height_cm: 19, thickness_cm: 2.8, width_cm: 13, display_mode: 'spine' },
-  { title: 'La casa luminosa', author: 'R. Pérez', height_cm: 23, thickness_cm: 4.5, width_cm: 16, display_mode: 'cover' },
-  { title: 'Notas de otoño', author: 'C. Ruiz', height_cm: 21, thickness_cm: 3.5, width_cm: 15, display_mode: 'spine' },
-  { title: 'Cuentos de la luna', author: 'I. Costa', height_cm: 22, thickness_cm: 4, width_cm: 15, display_mode: 'spine' },
-  { title: 'Taller de cerámica', author: 'P. Lema', height_cm: 25, thickness_cm: 6, width_cm: 18, display_mode: 'cover' },
-  { title: 'Rutas y senderos', author: 'S. Araoz', height_cm: 20, thickness_cm: 3, width_cm: 14, display_mode: 'spine' },
-  { title: 'El cuaderno azul', author: 'J. Ferrer', height_cm: 21, thickness_cm: 3.8, width_cm: 15, display_mode: 'spine' },
-  { title: 'Sabores de casa', author: 'T. Molina', height_cm: 23, thickness_cm: 5, width_cm: 16, display_mode: 'cover' },
-  { title: 'Astronomía suave', author: 'D. Luna', height_cm: 22, thickness_cm: 4.2, width_cm: 15, display_mode: 'spine' },
-];
-
-const DEMO_BOOKS: LibraryBook[] = DEMO_SEEDS.map((book, i) => ({
-  ...emptyBook('demo'),
-  ...book,
-  id: `demo-libro-${i}`,
-  shelf_position: i,
-}));
-
-export function LibraryShelfModel({ ghost = false, valid = true }: Props) {
-  const realBooks = useLibraryStore((s) => s.books);
-  const theme = useRoomStore((s) => s.lightTheme);
-  const books = realBooks.length > 0 ? realBooks : DEMO_BOOKS;
-  const visible = useMemo(() => books.slice(0, 12), [books]);
-
-  const shelfColor = ghost ? (valid ? '#7BE7A1' : '#F07A7A') : '#D9B48F';
-  const darkColor = ghost ? (valid ? '#7BE7A1' : '#F07A7A') : '#B88A64';
-  const panelColor = ghost ? (valid ? '#A9E5D8' : '#F3A6A6') : '#F6E7D5';
-
-  const rows = useMemo(() => {
-    const result = SHELF_TOPS.map(() => [] as Array<{ book: LibraryBook; x: number }>);
-    const cursors = SHELF_TOPS.map(() => -0.88);
-    visible.forEach((book) => {
-      const size = dimensionsForScale(book);
-      let shelf = result.findIndex((_, i) => cursors[i] + size + 0.02 < 0.88);
-      if (shelf === -1) shelf = 0;
-      result[shelf].push({ book, x: cursors[shelf] + size / 2 });
-      cursors[shelf] += size + 0.028;
-    });
-    return result;
-  }, [visible]);
-
+function ShelfFrame({ ghost, valid }: { ghost?: boolean; valid?: boolean }) {
+  const wood = ghost ? (valid ? '#D8F2D8' : '#F2CFCF') : '#C79F80';
+  const woodDark = ghost ? (valid ? '#C5E6C5' : '#E6BDBD') : '#A97858';
+  const inner = ghost ? (valid ? '#E9F7E9' : '#F8E7E7') : '#DDB893';
   return (
     <group>
-      {/* Patas cortas y redondeadas */}
-      {[-0.88, 0.88].map((x) =>
-        [-0.16, 0.16].map((z) => (
-          <RoundedBox key={`${x}-${z}`} args={[0.12, 0.12, 0.12]} radius={0.035} position={[x, 0.02, z]} castShadow>
-            <meshStandardMaterial color={darkColor} roughness={0.82} transparent={ghost} opacity={ghost ? 0.6 : 1} />
-          </RoundedBox>
-        )),
+      <RoundedBox args={[1.86, 0.06, 0.52]} radius={0.02} smoothness={4} position={[0, 1.68, 0]} castShadow receiveShadow>
+        <meshStandardMaterial color={wood} roughness={0.72} metalness={0.04} />
+      </RoundedBox>
+      <RoundedBox args={[1.78, 1.6, 0.08]} radius={0.02} smoothness={4} position={[0, 0.86, -0.19]} receiveShadow>
+        <meshStandardMaterial color={inner} roughness={0.84} />
+      </RoundedBox>
+      <RoundedBox args={[0.1, 1.72, 0.48]} radius={0.02} smoothness={4} position={[-0.88, 0.86, 0]} castShadow receiveShadow>
+        <meshStandardMaterial color={woodDark} roughness={0.74} />
+      </RoundedBox>
+      <RoundedBox args={[0.1, 1.72, 0.48]} radius={0.02} smoothness={4} position={[0.88, 0.86, 0]} castShadow receiveShadow>
+        <meshStandardMaterial color={woodDark} roughness={0.74} />
+      </RoundedBox>
+      {[0.32, 0.92, 1.46].map((y) => (
+        <RoundedBox key={y} args={[1.72, 0.06, 0.46]} radius={0.015} smoothness={4} position={[0, y, 0.01]} castShadow receiveShadow>
+          <meshStandardMaterial color={wood} roughness={0.74} metalness={0.04} />
+        </RoundedBox>
+      ))}
+      <RoundedBox args={[1.86, 0.12, 0.54]} radius={0.02} smoothness={4} position={[0, 0.08, 0]} castShadow receiveShadow>
+        <meshStandardMaterial color={woodDark} roughness={0.76} />
+      </RoundedBox>
+      {[[-0.74, -0.18], [0.74, -0.18], [-0.74, 0.18], [0.74, 0.18]].map(([x, z], i) => (
+        <mesh key={i} position={[x, -0.02, z]} castShadow>
+          <cylinderGeometry args={[0.05, 0.06, 0.16, 16]} />
+          <meshStandardMaterial color={woodDark} roughness={0.7} />
+        </mesh>
+      ))}
+    </group>
+  );
+}
+
+export function LibraryShelfModel({ ghost = false, valid = true }: Props) {
+  const books = useLibraryStore((s) => s.books);
+  const moveBookToSlot = useLibraryStore((s) => s.moveBookToSlot);
+  const focusMode = useRoomStore((s) => s.focusMode);
+  const camera = useThree((s) => s.camera);
+  const raycaster = useThree((s) => s.raycaster);
+  const [hoveredId, setHoveredId] = useState<string | null>(null);
+  const [draggingId, setDraggingId] = useState<string | null>(null);
+  const [dragOffset, setDragOffset] = useState<[number, number, number] | null>(null);
+  const [targetSlot, setTargetSlot] = useState<{ shelf: number; index: number } | null>(null);
+  const [activeSlotMenu, setActiveSlotMenu] = useState<{ shelf: number; index: number } | null>(null);
+  const groupRef = useRef<THREE.Group>(null);
+  const dragPlane = useMemo(() => new THREE.Plane(new THREE.Vector3(0, 0, 1), 0), []);
+  const planeHit = useMemo(() => new THREE.Vector3(), []);
+  const dragStartWorld = useRef<THREE.Vector3 | null>(null);
+
+  const shelfBooks = useMemo(() => {
+    const source = books.length > 0 ? books : DEMO_BOOKS;
+    return [...source].sort((a, b) => (a.shelf_position ?? 0) - (b.shelf_position ?? 0)).slice(0, SHELF_COUNT * BOOKS_PER_SHELF);
+  }, [books]);
+
+  const occupied = useMemo(() => {
+    const set = new Set<number>();
+    for (const b of shelfBooks) set.add(b.shelf_position ?? 0);
+    return set;
+  }, [shelfBooks]);
+
+
+
+  useEffect(() => {
+    if (focusMode !== 'biblioteca') { setHoveredId(null); setActiveSlotMenu(null); }
+  }, [focusMode]);
+
+
+
+  const beginDrag = (book: LibraryBook, e: ThreeEvent<PointerEvent>) => {
+    if (!groupRef.current) return;
+    e.stopPropagation();
+    (e.nativeEvent.target as HTMLElement | null)?.setPointerCapture?.(e.pointerId);
+    setDraggingId(book.id);
+    setActiveSlotMenu(null);
+    window.dispatchEvent(new CustomEvent('book-dragging', { detail: true }));
+    const world = new THREE.Vector3();
+    groupRef.current.getWorldPosition(world);
+    // drag plane in world z of shelf front
+    const shelfFrontWorld = world.clone().add(new THREE.Vector3(0, 0, 0.22).applyQuaternion(groupRef.current.getWorldQuaternion(new THREE.Quaternion())));
+    const normal = new THREE.Vector3(0, 0, 1).applyQuaternion(groupRef.current.getWorldQuaternion(new THREE.Quaternion()));
+    dragPlane.setFromNormalAndCoplanarPoint(normal, shelfFrontWorld);
+    raycaster.setFromCamera(e.pointer, camera);
+    raycaster.ray.intersectPlane(dragPlane, planeHit);
+    dragStartWorld.current = planeHit.clone();
+    setDragOffset([0, 0, 0]);
+    setTargetSlot(slotFromPosition(book.shelf_position));
+  };
+
+  const handlePointerMove = (e: ThreeEvent<PointerEvent>) => {
+    if (!draggingId || !dragStartWorld.current || !groupRef.current) return;
+    e.stopPropagation();
+    raycaster.setFromCamera(e.pointer, camera);
+    if (!raycaster.ray.intersectPlane(dragPlane, planeHit)) return;
+    const deltaWorld = planeHit.clone().sub(dragStartWorld.current);
+    const inv = groupRef.current.getWorldQuaternion(new THREE.Quaternion()).invert();
+    deltaWorld.applyQuaternion(inv);
+    // clamp inside shelf
+    const clampedX = THREE.MathUtils.clamp(deltaWorld.x, -SHELF_WIDTH / 2, SHELF_WIDTH / 2);
+    const clampedY = THREE.MathUtils.clamp(deltaWorld.y, -0.2, 1.2);
+    setDragOffset([clampedX, clampedY, 0.16]);
+
+    // compute target slot from local point
+    const moving = shelfBooks.find((b) => b.id === draggingId);
+    const base = moving ? bookLayout(moving, 0) : null;
+    const localX = (base?.x ?? 0) + clampedX;
+    const localY = (base?.y ?? 0.7) + clampedY;
+    const shelf = localY > 0.95 ? 1 : 0;
+    const idx = Math.round((localX - SHELF_START_X) / SLOT_W);
+    setTargetSlot({ shelf: THREE.MathUtils.clamp(shelf, 0, SHELF_COUNT - 1), index: THREE.MathUtils.clamp(idx, 0, BOOKS_PER_SHELF - 1) });
+  };
+
+  const finishDrag = async (cancelled = false) => {
+    const bookId = draggingId;
+    const slot = targetSlot;
+    setDraggingId(null);
+    setDragOffset(null);
+    setTargetSlot(null);
+    dragStartWorld.current = null;
+    window.dispatchEvent(new CustomEvent('book-dragging', { detail: false }));
+    if (cancelled || !bookId || !slot) return;
+    await moveBookToSlot(bookId, slot.shelf, slot.index);
+  };
+
+  const onBookClick = (book: LibraryBook) => {
+    if (draggingId) return;
+    window.dispatchEvent(new CustomEvent('open-book', { detail: { bookId: book.id } }));
+  };
+
+  const openSlotAction = (shelf: number, index: number) => {
+    if (occupied.has(positionFromSlot(shelf, index))) return;
+    setActiveSlotMenu({ shelf, index });
+  };
+
+  const createInSlot = async (shelf: number, index: number, scan: boolean) => {
+    const book = await useLibraryStore.getState().createBook({ shelf, index });
+    setActiveSlotMenu(null);
+    if (scan) {
+      window.dispatchEvent(new CustomEvent('open-book-scanner', { detail: { bookId: book.id, face: 'spine' } }));
+    } else {
+      window.dispatchEvent(new CustomEvent('open-book', { detail: { bookId: book.id } }));
+    }
+  };
+
+  return (
+    <group
+      ref={groupRef}
+      onPointerMove={handlePointerMove}
+      onPointerUp={() => { if (draggingId) void finishDrag(false); }}
+      onPointerLeave={() => { if (draggingId) void finishDrag(true); }}
+    >
+      <ShelfFrame ghost={ghost} valid={valid} />
+
+      {/* target slot highlight */}
+      {draggingId && targetSlot && (
+        <mesh position={[SHELF_START_X + targetSlot.index * SLOT_W, SHELF_CENTERS_Y[targetSlot.shelf] + BOOK_H / 2 + 0.01, 0.07]} raycast={noRaycast}>
+          <boxGeometry args={[SLOT_W - 0.04, BOOK_H + 0.06, BOOK_D + 0.02]} />
+          <meshBasicMaterial color={occupied.has(positionFromSlot(targetSlot.shelf, targetSlot.index)) ? '#FFD9A8' : '#AEE9D8'} transparent opacity={0.28} depthWrite={false} />
+        </mesh>
       )}
 
-      {/* Estantes y laterales: una sola malla redondeada por pieza, sin costuras. */}
-      {SHELF_CENTERS.map((y) => (
-        <RoundedBox key={y} args={[2.0, 0.08, 0.52]} radius={0.03} position={[0, y, 0]} castShadow receiveShadow>
-          <meshStandardMaterial color={shelfColor} roughness={0.8} transparent={ghost} opacity={ghost ? 0.6 : 1} />
-        </RoundedBox>
-      ))}
-      {[-0.98, 0.98].map((x) => (
-        <RoundedBox key={x} args={[0.075, 1.68, 0.52]} radius={0.035} position={[x, 0.92, 0]} castShadow receiveShadow>
-          <meshStandardMaterial color={darkColor} roughness={0.8} transparent={ghost} opacity={ghost ? 0.6 : 1} />
-        </RoundedBox>
-      ))}
-      <RoundedBox args={[1.92, 1.62, 0.028]} radius={0.02} position={[0, 0.93, -0.246]} receiveShadow>
-        <meshStandardMaterial color={panelColor} roughness={0.92} transparent={ghost} opacity={ghost ? 0.5 : 1} />
-      </RoundedBox>
+      {/* empty slot + indicators */}
+      {!ghost && focusMode === 'biblioteca' && Array.from({ length: SHELF_COUNT }).flatMap((_, shelf) =>
+        Array.from({ length: BOOKS_PER_SHELF }).map((__, index) => {
+          const pos = positionFromSlot(shelf, index);
+          if (occupied.has(pos)) return null;
+          const p = slotPosition(shelf, index);
+          const isMenu = activeSlotMenu?.shelf === shelf && activeSlotMenu.index === index;
+          return (
+            <group key={`slot-${shelf}-${index}`} position={[p.x, p.y, p.z]}>
+              <mesh
+                onPointerOver={(e) => { e.stopPropagation(); }}
+                onClick={(e) => { e.stopPropagation(); openSlotAction(shelf, index); }}
+              >
+                <boxGeometry args={[SLOT_W - 0.06, BOOK_H - 0.04, BOOK_D - 0.04]} />
+                <meshBasicMaterial color="#FFFFFF" transparent opacity={isMenu ? 0.12 : 0.04} depthWrite={false} />
+              </mesh>
+              <mesh raycast={noRaycast} position={[0, -0.02, 0.16]}>
+                <planeGeometry args={[0.09, 0.09]} />
+                <meshBasicMaterial color="#9A7C67" transparent opacity={0.55} depthWrite={false} />
+              </mesh>
+              <mesh raycast={noRaycast} position={[0, -0.02, 0.165]}>
+                <boxGeometry args={[0.045, 0.008, 0.001]} />
+                <meshBasicMaterial color="#8A6A58" transparent opacity={0.85} />
+              </mesh>
+              <mesh raycast={noRaycast} position={[0, -0.02, 0.165]}>
+                <boxGeometry args={[0.008, 0.045, 0.001]} />
+                <meshBasicMaterial color="#8A6A58" transparent opacity={0.85} />
+              </mesh>
 
-      {/* Tapa y cornisa escalonada */}
-      <RoundedBox args={[2.02, 0.07, 0.54]} radius={0.028} position={[0, 1.8, 0]} castShadow>
-        <meshStandardMaterial color={shelfColor} roughness={0.78} transparent={ghost} opacity={ghost ? 0.6 : 1} />
-      </RoundedBox>
-      <RoundedBox args={[2.12, 0.09, 0.58]} radius={0.04} position={[0, 1.87, 0]} castShadow>
-        <meshStandardMaterial color={darkColor} roughness={0.76} transparent={ghost} opacity={ghost ? 0.6 : 1} />
-      </RoundedBox>
-
-      {!ghost && (
-        <>
-          {rows.map((row, shelfIndex) => (
-            <group key={shelfIndex}>
-              {row.map(({ book, x }) => (
-                <group key={book.id} position={[x, SHELF_TOPS[shelfIndex] + 0.006, 0]}>
-                  <BookBox book={book} />
-                </group>
-              ))}
-              {row.length === 0 && (
-                <group position={[-0.4, SHELF_TOPS[shelfIndex], 0]}>
-                  {[0, 1, 2].map((i) => (
-                    <RoundedBox key={i} args={[0.34, 0.045, 0.24]} radius={0.018} position={[0, 0.025 + i * 0.05, 0]} rotation={[0, i * 0.08, 0]} castShadow>
-                      <meshStandardMaterial color={PALETTES[(i + 2) % PALETTES.length].main} roughness={0.82} />
-                    </RoundedBox>
-                  ))}
+              {isMenu && (
+                <group position={[0, 0.22, 0.24]}>
+                  <mesh onClick={(e) => { e.stopPropagation(); void createInSlot(shelf, index, false); }} position={[-0.055, 0, 0]}>
+                    <boxGeometry args={[0.1, 0.06, 0.02]} />
+                    <meshStandardMaterial color="#F5EBDD" roughness={0.7} />
+                  </mesh>
+                  <mesh onClick={(e) => { e.stopPropagation(); void createInSlot(shelf, index, true); }} position={[0.055, 0, 0]}>
+                    <boxGeometry args={[0.1, 0.06, 0.02]} />
+                    <meshStandardMaterial color="#E7F1EA" roughness={0.7} />
+                  </mesh>
                 </group>
               )}
             </group>
-          ))}
-          <PlantDecoration />
-          <CupDecoration />
-          <mesh position={[0, 1.745, 0.225]} raycast={noRaycast}>
-            <boxGeometry args={[1.66, 0.018, 0.018]} />
-            <meshBasicMaterial color="#FFD9A0" transparent opacity={theme === 'noche' ? 0.95 : 0.35} toneMapped={false} />
-          </mesh>
-          <pointLight position={[0, 1.7, 0.3]} color="#FFD0A0" intensity={theme === 'noche' ? 0.7 : 0.08} distance={3.6} decay={2} />
-        </>
+          );
+        })
+      )}
+
+      {shelfBooks.map((book) => (
+        <BookMesh
+          key={book.id}
+          book={book}
+          selected={false}
+          ghost={ghost}
+          valid={valid}
+          interactive={!ghost && focusMode === 'biblioteca'}
+          dragging={draggingId === book.id}
+          dragOffset={draggingId === book.id ? dragOffset : null}
+          hovered={hoveredId === book.id}
+          onHover={setHoveredId}
+          onClickBook={onBookClick}
+          onDragStart={beginDrag}
+        />
+      ))}
+
+      {/* simple legend while focused */}
+      {!ghost && focusMode === 'biblioteca' && activeSlotMenu && (
+        <group position={[SHELF_START_X + activeSlotMenu.index * SLOT_W, SHELF_CENTERS_Y[activeSlotMenu.shelf] + 0.45, 0.28]} raycast={noRaycast}>
+          {/* visual only; actual hit areas are meshes above */}
+        </group>
       )}
     </group>
   );

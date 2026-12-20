@@ -1,191 +1,170 @@
-import { useEffect, useMemo } from 'react';
-import { RoundedBox } from '@react-three/drei';
+import { useEffect, useMemo, useRef } from 'react';
+import { useFrame } from '@react-three/fiber';
+import { Html, RoundedBox } from '@react-three/drei';
 import * as THREE from 'three';
 import { useLibraryStore } from '../../../store/useLibraryStore';
-import { makeTexture, roundedRect } from '../../../lib/canvas';
-import type { CalendarEvent } from '../../../data/library';
+import { useRoomStore } from '../../../store/useRoomStore';
+import { dayFromUV, dateKey, makeCalendarTexture, parseMonthKey } from '../../../lib/calendarTexture';
+import type { ThreeEvent } from '@react-three/fiber';
+import { CalendarDaySheet } from '../../hud/CalendarDaySheet';
 
-type Props = { ghost?: boolean; valid?: boolean; year?: number; month?: number };
+type Props = { ghost?: boolean; valid?: boolean };
 
-const MESES = [
-  'Enero',
-  'Febrero',
-  'Marzo',
-  'Abril',
-  'Mayo',
-  'Junio',
-  'Julio',
-  'Agosto',
-  'Septiembre',
-  'Octubre',
-  'Noviembre',
-  'Diciembre',
-];
-const DIAS = ['L', 'M', 'X', 'J', 'V', 'S', 'D'];
 const noRaycast = () => {};
 
-function drawCalendarTexture(year: number, month: number, events: CalendarEvent[]): THREE.CanvasTexture {
-  return makeTexture(1024, 1280, (ctx) => {
-    const m = Math.max(1, Math.min(12, month));
-    const pad = (n: number) => String(n).padStart(2, '0');
-    const prefix = `${year}-${pad(m)}-`;
-
-    ctx.fillStyle = '#FFF9F1';
-    roundedRect(ctx, 8, 8, 1008, 1264, 40);
-    ctx.fill();
-    ctx.strokeStyle = '#E8D7C6';
-    ctx.lineWidth = 8;
-    ctx.stroke();
-
-    // Cabecera editorial coral.
-    const header = ctx.createLinearGradient(0, 0, 1024, 210);
-    header.addColorStop(0, '#F29487');
-    header.addColorStop(1, '#E26D63');
-    ctx.fillStyle = header;
-    roundedRect(ctx, 8, 8, 1008, 210, 40);
-    ctx.fill();
-    ctx.fillStyle = 'rgba(255,255,255,0.20)';
-    ctx.beginPath();
-    ctx.arc(905, 66, 74, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#FFFFFF';
-    ctx.font = 'bold 86px system-ui, sans-serif';
-    ctx.textAlign = 'left';
-    ctx.fillText(`${MESES[m - 1]} ${year}`, 58, 145);
-
-    ctx.fillStyle = '#8C6A7C';
-    ctx.font = 'bold 34px system-ui, sans-serif';
-    ctx.textAlign = 'center';
-    const gridX = 52;
-    const gridY = 292;
-    const cellW = (1024 - gridX * 2) / 7;
-    DIAS.forEach((dia, i) => ctx.fillText(dia, gridX + cellW * (i + 0.5), gridY));
-
-    const first = new Date(year, m - 1, 1);
-    const offset = (first.getDay() + 6) % 7;
-    const days = new Date(year, m, 0).getDate();
-    const rows = Math.ceil((offset + days) / 7);
-    const cellH = (1280 - gridY - 70) / Math.max(rows, 5);
-    const today = new Date();
-    const isCurrentMonth = today.getFullYear() === year && today.getMonth() + 1 === m;
-    const eventDays = new Set(
-      events.filter((event) => event.event_date.startsWith(prefix)).map((event) => Number(event.event_date.slice(8, 10))),
-    );
-
-    for (let i = 0; i < offset + days; i++) {
-      const row = Math.floor(i / 7);
-      const col = i % 7;
-      const day = i - offset + 1;
-      if (day < 1 || day > days) continue;
-      const x = gridX + col * cellW;
-      const y = gridY + 34 + row * cellH;
-
-      roundedRect(ctx, x + 5, y - 62, cellW - 10, cellH - 12, 22);
-      ctx.fillStyle = isCurrentMonth && day === today.getDate() ? '#FDE7E3' : '#FFFFFF';
-      ctx.fill();
-
-      const hasEvent = eventDays.has(day);
-      ctx.textAlign = 'center';
-      ctx.fillStyle = isCurrentMonth && day === today.getDate() ? '#E26D63' : '#4B3B47';
-      ctx.font = `bold ${hasEvent ? 56 : 60}px system-ui, sans-serif`;
-      ctx.fillText(String(day), x + cellW / 2, y + 6);
-
-      if (hasEvent) {
-        ctx.fillStyle = '#72B4E8';
-        ctx.beginPath();
-        ctx.arc(x + cellW / 2 - 24, y + 32, 9, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = '#F2C14E';
-        ctx.beginPath();
-        ctx.arc(x + cellW / 2, y + 32, 9, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
-
-    // Clip metálico pintado en la esquina para dar volumen físico.
-    ctx.fillStyle = 'rgba(150,130,150,0.18)';
-    roundedRect(ctx, 870, 232, 54, 118, 16);
-    ctx.fill();
-    ctx.fillStyle = '#D8CBD8';
-    roundedRect(ctx, 862, 224, 54, 112, 16);
-    ctx.fill();
-  });
-}
-
-export function CalendarModel3D({ ghost = false, valid = true, year, month }: Props) {
+function CalendarPaper({ ghost, valid }: { ghost?: boolean; valid?: boolean }) {
   const events = useLibraryStore((s) => s.events);
-  const now = new Date();
-  const y = year ?? now.getFullYear();
-  const m = month ?? now.getMonth() + 1;
+  const calendarViewMonth = useRoomStore((s) => s.calendarViewMonth);
+  const selectedDate = useRoomStore((s) => s.calendarCursor);
+  const hoveredDate = useRoomStore((s) => s.calendarHoveredDate);
+  const calendarView = useRoomStore((s) => s.calendarView);
+  const setCalendarCursor = useRoomStore((s) => s.setCalendarCursor);
+  const setCalendarView = useRoomStore((s) => s.setCalendarView);
+  const setCalendarHoveredDate = useRoomStore((s) => s.setCalendarHoveredDate);
+  const focusMode = useRoomStore((s) => s.focusMode);
+  const group = useRef<THREE.Group>(null);
+  const flip = useRef(0);
+  const prevMonth = useRef(calendarViewMonth);
+  const materialRef = useRef<THREE.MeshStandardMaterial>(null);
 
-  const texture = useMemo(() => drawCalendarTexture(y, m, events), [y, m, events]);
-  useEffect(() => () => texture.dispose(), [texture]);
+  const { year, month } = useMemo(() => parseMonthKey(calendarViewMonth), [calendarViewMonth]);
+  const hoveredDay = useMemo(() => {
+    if (!hoveredDate) return null;
+    const p = parseMonthKey(hoveredDate.slice(0, 7));
+    if (p.year !== year || p.month !== month) return null;
+    return Number(hoveredDate.slice(8, 10));
+  }, [hoveredDate, year, month]);
 
-  const boardColor = ghost ? (valid ? '#7BE7A1' : '#F07A7A') : '#F1D6C4';
-  const pageColor = ghost ? (valid ? '#B8F2D3' : '#F8C2C2') : '#FFFBF4';
+  const texture = useMemo(
+    () => makeCalendarTexture({ year, month, events, selectedDate, hoveredDay }),
+    [year, month, events, selectedDate, hoveredDay],
+  );
+
+  useEffect(() => {
+    if (materialRef.current) {
+      materialRef.current.map = texture;
+      materialRef.current.needsUpdate = true;
+    }
+    return () => { texture.dispose(); };
+  }, [texture]);
+
+  useFrame((_, delta) => {
+    const g = group.current;
+    if (!g) return;
+    if (prevMonth.current !== calendarViewMonth) {
+      flip.current = 1;
+      prevMonth.current = calendarViewMonth;
+    }
+    if (flip.current > 0) {
+      flip.current = Math.max(0, flip.current - delta * 4.5);
+      const t = 1 - flip.current;
+      g.rotation.y = Math.sin(t * Math.PI) * 0.18;
+      g.position.y = Math.sin(t * Math.PI) * 0.015;
+      g.scale.x = 1 - Math.sin(t * Math.PI) * 0.03;
+    } else {
+      g.rotation.y = THREE.MathUtils.damp(g.rotation.y, 0, 8, delta);
+      g.position.y = THREE.MathUtils.damp(g.position.y, 0, 8, delta);
+      g.scale.x = THREE.MathUtils.damp(g.scale.x, 1, 8, delta);
+    }
+  });
+
+  const handleMove = (e: ThreeEvent<PointerEvent>) => {
+    if (ghost || focusMode !== 'calendario' || calendarView === 'day') return;
+    if (!e.uv) { setCalendarHoveredDate(null); return; }
+    const day = dayFromUV(e.uv.x, e.uv.y, year, month);
+    setCalendarHoveredDate(day ? dateKey(year, month, day) : null);
+  };
+
+  const handleClick = (e: ThreeEvent<MouseEvent>) => {
+    if (ghost || focusMode !== 'calendario' || calendarView === 'day' || !e.uv) return;
+    e.stopPropagation();
+    const day = dayFromUV(e.uv.x, e.uv.y, year, month);
+    if (!day) return;
+    const key = dateKey(year, month, day);
+    setCalendarCursor(key);
+    setCalendarView('day');
+  };
 
   return (
-    <group>
-      {/* Clavo y cordoncito en V */}
-      <mesh position={[0, 1.9, -0.02]} castShadow raycast={noRaycast}>
-        <sphereGeometry args={[0.038, 12, 12]} />
-        <meshStandardMaterial color="#B97D4F" roughness={0.65} />
-      </mesh>
-      {[-1, 1].map((side) => (
-        <mesh key={side} position={[side * 0.26, 1.67, 0.0]} rotation={[0, 0, -side * 0.5]} raycast={noRaycast}>
-          <cylinderGeometry args={[0.008, 0.008, 0.58, 6]} />
-          <meshStandardMaterial color="#C49A78" roughness={0.85} />
-        </mesh>
-      ))}
-
-      {/* Respaldo redondeado */}
-      <RoundedBox args={[1.66, 1.44, 0.075]} radius={0.055} position={[0, 0.73, -0.05]} castShadow receiveShadow>
-        <meshStandardMaterial color={boardColor} roughness={0.82} transparent={ghost} opacity={ghost ? 0.65 : 1} />
-      </RoundedBox>
-
-      {/* Pila de hojas levemente desfasadas */}
-      {[0, 1, 2].map((i) => (
-        <RoundedBox
-          key={i}
-          args={[1.48, 1.24, 0.022]}
-          radius={0.022}
-          position={[i * 0.006, 0.7 - i * 0.008, -0.006 + i * 0.013]}
-          castShadow
-          raycast={noRaycast}
-        >
-          <meshStandardMaterial color={pageColor} roughness={0.9} transparent={ghost} opacity={ghost ? 0.55 : 1} />
-        </RoundedBox>
-      ))}
-
-      {/* Cara frontal con textura: +Z local, separada del papel para evitar Z-fighting. */}
-      <mesh position={[0, 0.7, 0.055]} raycast={noRaycast}>
-        <planeGeometry args={[1.46, 1.22]} />
-        <meshBasicMaterial map={texture} transparent={ghost} opacity={ghost ? 0.65 : 1} toneMapped={false} />
-      </mesh>
-
-      {/* Espiral doble */}
-      <mesh position={[0, 1.36, -0.012]} rotation={[0, 0, Math.PI / 2]} raycast={noRaycast}>
-        <cylinderGeometry args={[0.015, 0.015, 1.5, 10]} />
-        <meshStandardMaterial color="#BFAFC6" metalness={0.5} roughness={0.4} />
-      </mesh>
-      {Array.from({ length: 9 }, (_, i) => (
-        <mesh key={i} position={[-0.64 + i * 0.16, 1.36, 0.03]} rotation={[0, 0, Math.PI / 2]} raycast={noRaycast}>
-          <torusGeometry args={[0.046, 0.012, 8, 18]} />
-          <meshStandardMaterial color="#CDBDCE" metalness={0.55} roughness={0.35} />
-        </mesh>
-      ))}
-
-      {/* Clip decorativo, inclinado como si levantara una esquina. */}
-      <RoundedBox
-        args={[0.09, 0.19, 0.028]}
-        radius={0.02}
-        position={[0.62, 1.1, 0.075]}
-        rotation={[0, 0, 0.09]}
+    <group ref={group}>
+      <mesh
         castShadow
-        raycast={noRaycast}
+        receiveShadow
+        position={[0, 1.05, 0.06]}
+        onPointerMove={handleMove}
+        onPointerOut={() => setCalendarHoveredDate(null)}
+        onClick={handleClick}
       >
-        <meshStandardMaterial color="#D8CBD8" metalness={0.4} roughness={0.45} />
+        <boxGeometry args={[0.88, 1.08, 0.04]} />
+        <meshStandardMaterial ref={materialRef} color={ghost ? (valid ? '#D8F2D8' : '#F2CFCF') : '#FFF9F1'} map={ghost ? undefined : texture} roughness={0.92} />
+      </mesh>
+
+      {/* Pages thickness */}
+      <mesh position={[0, 1.05, 0.03]} raycast={noRaycast}>
+        <boxGeometry args={[0.84, 1.04, 0.02]} />
+        <meshStandardMaterial color="#EFE5D8" roughness={0.95} />
+      </mesh>
+
+      {/* Back board */}
+      <RoundedBox args={[0.94, 1.16, 0.03]} radius={0.03} smoothness={4} position={[0, 1.05, 0.005]} castShadow receiveShadow raycast={noRaycast}>
+        <meshStandardMaterial color={ghost ? (valid ? '#D8F2D8' : '#F2CFCF') : '#E8D9C8'} roughness={0.88} />
       </RoundedBox>
+
+      {focusMode === 'calendario' && calendarView === 'day' && !ghost && (
+        <Html
+          transform
+          position={[0, 1.05, 0.095]}
+          distanceFactor={1.15}
+          style={{ width: '360px', height: '470px', pointerEvents: 'auto' }}
+        >
+          <CalendarDaySheet />
+        </Html>
+      )}
+
+      {/* Spiral */}
+      {Array.from({ length: 12 }).map((_, i) => (
+        <mesh key={i} position={[-0.36 + i * 0.065, 1.62, 0.09]} rotation={[0, 0, Math.PI / 2]} castShadow raycast={noRaycast}>
+          <torusGeometry args={[0.028, 0.006, 8, 18, Math.PI]} />
+          <meshStandardMaterial color="#B6B9C3" metalness={0.55} roughness={0.35} />
+        </mesh>
+      ))}
+      <mesh position={[0, 1.62, 0.075]} castShadow raycast={noRaycast}>
+        <boxGeometry args={[0.8, 0.05, 0.02]} />
+        <meshStandardMaterial color={ghost ? (valid ? '#D8F2D8' : '#F2CFCF') : '#D8C9B8'} roughness={0.8} />
+      </mesh>
+
+      {/* Base */}
+      <RoundedBox args={[0.92, 0.07, 0.62]} radius={0.03} smoothness={4} position={[0, 0.42, 0.18]} castShadow receiveShadow raycast={noRaycast}>
+        <meshStandardMaterial color={ghost ? (valid ? '#D8F2D8' : '#F2CFCF') : '#C9A889'} roughness={0.75} metalness={0.04} />
+      </RoundedBox>
+      <RoundedBox args={[0.18, 0.46, 0.08]} radius={0.02} smoothness={4} position={[0, 0.72, 0.1]} rotation={[-0.24, 0, 0]} castShadow raycast={noRaycast}>
+        <meshStandardMaterial color={ghost ? (valid ? '#D8F2D8' : '#F2CFCF') : '#B99677'} roughness={0.75} metalness={0.04} />
+      </RoundedBox>
+
+      {/* Cord moved to the LEFT so it doesn't cover day 6 */}
+      <mesh position={[-0.34, 1.62, 0.09]} castShadow raycast={noRaycast}>
+        <torusGeometry args={[0.065, 0.008, 10, 24]} />
+        <meshStandardMaterial color="#C9A070" roughness={0.6} metalness={0.2} />
+      </mesh>
+      <mesh position={[-0.34, 1.69, 0.09]} castShadow raycast={noRaycast}>
+        <sphereGeometry args={[0.018, 14, 14]} />
+        <meshStandardMaterial color="#D7B487" roughness={0.55} />
+      </mesh>
+    </group>
+  );
+}
+
+export function CalendarModel3D({ ghost = false, valid = true }: Props) {
+  const opacity = ghost ? 0.55 : 1;
+  return (
+    <group>
+      <CalendarPaper ghost={ghost} valid={valid} />
+      {ghost && (
+        <mesh position={[0, 1.05, 0.06]} raycast={noRaycast}>
+          <boxGeometry args={[0.88, 1.08, 0.04]} />
+          <meshStandardMaterial color={valid ? '#D8F2D8' : '#F2CFCF'} transparent opacity={opacity} />
+        </mesh>
+      )}
     </group>
   );
 }
