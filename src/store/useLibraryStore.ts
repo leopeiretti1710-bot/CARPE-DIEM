@@ -51,6 +51,17 @@ const EVENTS_KEY = 'mi-oficina-3d-events-v1';
 const DAILY_NOTES_KEY = 'mi-oficina-3d-daily-notes-v1';
 const FACE_URLS_KEY = 'mi-oficina-3d-face-urls-v1';
 
+// Libros confirmados en Supabase; si la red falla, el libro sigue existiendo en local
+// y se sincroniza en cuanto vuelva la conexión (sin convertir el escaneo en un error).
+const remoteSyncedBooks = new Set<string>();
+const pendingRemoteBooks = new Map<string, Promise<boolean>>();
+
+async function waitForRemoteBook(id: string): Promise<boolean> {
+  const pending = pendingRemoteBooks.get(id);
+  if (pending) await pending;
+  return remoteSyncedBooks.has(id);
+}
+
 function readLocal<T>(key: string, fallback: T): T {
   try {
     const raw = localStorage.getItem(key);
@@ -61,7 +72,16 @@ function readLocal<T>(key: string, fallback: T): T {
 }
 
 function writeLocal(key: string, value: unknown): void {
-  localStorage.setItem(key, JSON.stringify(value));
+  try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* almacenamiento lleno o deshabilitado */ }
+}
+
+async function remoteContext(): Promise<{ sb: ReturnType<typeof getSupabase>; userId: string | null }> {
+  try {
+    const sb = getSupabase();
+    return { sb, userId: sb ? await getCurrentUserId() : null };
+  } catch {
+    return { sb: null, userId: null };
+  }
 }
 
 function loadFaceUrls(): Record<string, string> {
@@ -317,6 +337,8 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     writeLocal(HIGHLIGHTS_KEY, highlights);
     writeLocal(EVENTS_KEY, events);
     writeLocal(DAILY_NOTES_KEY, dailyNotes);
+    remoteSyncedBooks.clear();
+    for (const book of books) remoteSyncedBooks.add(book.id);
     set({ books, highlights, events, dailyNotes, userId: user.id, signedIn: true, loading: false });
 
     const urls: Record<string, string> = {};
@@ -334,9 +356,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
   },
 
   createBook: async (slot?: ShelfSlot) => {
-    const sb = getSupabase();
-    const remoteId = await getCurrentUserId();
-    const base = normalizeBookSlot(emptyBook(remoteId ?? get().userId));
+    const base = normalizeBookSlot(emptyBook(get().userId));
     let shelfPos = base.shelf_position ?? 0;
     if (slot) {
       const targetPos = positionFromSlot(slot.shelf, slot.index);
@@ -346,47 +366,51 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       shelfPos = getNextFreeShelfPosition(get().books);
     }
     const toCreate = { ...base, shelf_position: shelfPos };
-    if (sb && remoteId) {
-      const { data, error } = await sb.from('books').insert(toCreate).select().single();
-      if (error) throw error;
-      const book = normalizeBookSlot(data as LibraryBook);
-      set({ books: [...get().books, book] });
-      writeLocal(BOOKS_KEY, get().books);
-      return book;
+    // Local primero: el libro queda creado aunque no haya sesión o falle la red.
+    const books = [...get().books, toCreate];
+    set({ books });
+    writeLocal(BOOKS_KEY, books);
+
+    const { sb, userId } = await remoteContext();
+    if (sb && userId) {
+      const sync = (async () => {
+        const payload = { ...toCreate, user_id: userId };
+        const { error } = await sb.from('books').insert(payload);
+        if (error) return false;
+        remoteSyncedBooks.add(toCreate.id);
+        const current = upsertLocal(get().books, { ...(get().books.find((b) => b.id === toCreate.id) ?? toCreate), user_id: userId });
+        set({ books: current });
+        writeLocal(BOOKS_KEY, current);
+        return true;
+      })().catch(() => false).finally(() => { pendingRemoteBooks.delete(toCreate.id); });
+      pendingRemoteBooks.set(toCreate.id, sync);
+      void sync.then((ok) => {
+        if (!ok) get().setNotice('Libro guardado en este dispositivo; no se pudo sincronizar con la nube.');
+      });
     }
-    set({ books: [...get().books, toCreate] });
-    writeLocal(BOOKS_KEY, get().books);
     return toCreate;
   },
 
   createBookWithFace: async (slot, face, blob) => {
-    let created: LibraryBook | null = null;
-    try {
-      created = await get().createBook(slot);
-      await get().updateBookFace(created.id, face, blob);
-      return created;
-    } catch (error) {
-      // Si falla la subida, no dejamos un libro vacío "fantasma".
-      if (created) {
-        try { await get().deleteBook(created.id); } catch { /* limpieza best-effort */ }
-      }
-      throw error;
-    }
+    const created = await get().createBook(slot);
+    await get().updateBookFace(created.id, face, blob);
+    return created;
   },
 
   updateBook: async (id, patch) => {
-    const sb = getSupabase();
-    const remoteId = await getCurrentUserId();
     const current = get().books.find((book) => book.id === id);
     if (!current) return;
     const updated: LibraryBook = { ...current, ...patch, updated_at: new Date().toISOString() };
     const books = upsertLocal(get().books, updated);
     set({ books });
     writeLocal(BOOKS_KEY, books);
-    if (sb && remoteId) {
-      const { error } = await sb.from('books').update(patch).eq('id', id).eq('user_id', remoteId);
-      if (error) get().setNotice(`No se pudo sincronizar el libro: ${error.message}`);
-    }
+    void (async () => {
+      if (!(await waitForRemoteBook(id))) return;
+      const { sb, userId } = await remoteContext();
+      if (!sb || !userId) return;
+      const { error } = await sb.from('books').update(patch).eq('id', id).eq('user_id', userId);
+      if (error) get().setNotice('Cambios guardados en este dispositivo; no se pudo sincronizar con la nube.');
+    })();
   },
 
   moveBookToSlot: async (bookId, shelf, index) => {
@@ -423,43 +447,64 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
   },
 
   updateBookFace: async (id, face, blob) => {
-    const sb = getSupabase();
-    const remoteId = await getCurrentUserId();
     const book = get().books.find((item) => item.id === id);
     if (!book) return;
     const field = FACE_FIELDS[face];
     const oldPath = book[field] as string | null;
-    let newPath: string | null = null;
-    if (blob) {
-      if (sb && remoteId) {
-        newPath = await uploadBookAsset(remoteId, id, face, blob);
-        // Opt-in comunidad: registrar cara compartida por ISBN (solo si el usuario lo activ?)
+    const localPath = blob ? `local://${id}/${face}` : null;
+
+    // La cara queda visible de inmediato en local, sin depender de Storage ni de la red.
+    const urls = { ...get().faceUrls };
+    const prevUrl = urls[faceUrlKey(id, face)];
+    if (prevUrl?.startsWith('blob:')) URL.revokeObjectURL(prevUrl);
+    if (blob) urls[faceUrlKey(id, face)] = URL.createObjectURL(blob);
+    else delete urls[faceUrlKey(id, face)];
+    set({ faceUrls: urls });
+    writeLocal(FACE_URLS_KEY, urls);
+    const localBooks = upsertLocal(get().books, { ...book, [field]: localPath, updated_at: new Date().toISOString() } as LibraryBook);
+    set({ books: localBooks });
+    writeLocal(BOOKS_KEY, localBooks);
+
+    if (!blob) return;
+    // Subida a Supabase en segundo plano: si falla, el libro y su foto siguen en local.
+    void (async () => {
+      try {
+        if (!(await waitForRemoteBook(id))) {
+          get().setNotice('Foto guardada en este dispositivo; no se pudo sincronizar con la nube.');
+          return;
+        }
+        const { sb, userId } = await remoteContext();
+        if (!sb || !userId) {
+          get().setNotice('Foto guardada en este dispositivo; no se pudo sincronizar con la nube.');
+          return;
+        }
+        const newPath = await uploadBookAsset(userId, id, face, blob);
+        const { error } = await sb.from('books').update({ [field]: newPath }).eq('id', id).eq('user_id', userId);
+        if (error) throw error;
+        // Opt-in comunidad: registrar cara compartida por ISBN (solo si el usuario lo activó)
         const latestBook = get().books.find((b) => b.id === id);
         const isbn = normalizeIsbn(latestBook?.isbn ?? null);
         if (isbn && latestBook?.share_community_faces) {
           await sb.from('community_book_faces').upsert(
-            { isbn, face, storage_path: newPath, uploaded_by: remoteId },
+            { isbn, face, storage_path: newPath, uploaded_by: userId },
             { onConflict: 'isbn,face,storage_path', ignoreDuplicates: true },
           );
         }
-      } else {
-        newPath = `local://${id}/${face}`;
+        const remoteUrl = await resolveBookAssetUrl(newPath);
+        const nextUrls = { ...get().faceUrls };
+        const currentBlobUrl = nextUrls[faceUrlKey(id, face)];
+        if (currentBlobUrl?.startsWith('blob:')) URL.revokeObjectURL(currentBlobUrl);
+        if (remoteUrl) nextUrls[faceUrlKey(id, face)] = remoteUrl;
+        set({ faceUrls: nextUrls });
+        writeLocal(FACE_URLS_KEY, { ...get().faceUrls });
+        const syncedBooks = upsertLocal(get().books, { ...(get().books.find((b) => b.id === id) ?? book), [field]: newPath } as LibraryBook);
+        set({ books: syncedBooks });
+        writeLocal(BOOKS_KEY, syncedBooks);
+        if (oldPath && oldPath !== newPath && !oldPath.startsWith('local://')) await removeBookAsset(oldPath);
+      } catch {
+        get().setNotice('Foto guardada en este dispositivo; no se pudo subir a la nube.');
       }
-    }
-    const urls = { ...get().faceUrls };
-    const prevUrl = urls[faceUrlKey(id, face)];
-    if (prevUrl?.startsWith('blob:')) URL.revokeObjectURL(prevUrl);
-    if (blob) {
-      urls[faceUrlKey(id, face)] = URL.createObjectURL(blob);
-    } else {
-      delete urls[faceUrlKey(id, face)];
-    }
-    set({ faceUrls: urls });
-    writeLocal(FACE_URLS_KEY, urls);
-    await get().updateBook(id, { [field]: newPath } as Partial<LibraryBook>);
-    if (oldPath && oldPath !== newPath) {
-      if (sb && remoteId && !oldPath.startsWith('local://')) await removeBookAsset(oldPath);
-    }
+    })();
   },
 
   deleteBook: async (id) => {
@@ -470,13 +515,14 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       for (const face of Object.keys(FACE_FIELDS) as BookFace[]) {
         const path = book[FACE_FIELDS[face]] as string | null;
         if (path && !path.startsWith('local://')) {
-          if (sb && remoteId) await removeBookAsset(path);
+          if (sb && remoteId) { try { await removeBookAsset(path); } catch { /* best-effort */ } }
         }
       }
     }
     if (sb && remoteId) {
-      await sb.from('books').delete().eq('id', id).eq('user_id', remoteId);
+      try { await sb.from('books').delete().eq('id', id).eq('user_id', remoteId); } catch { /* best-effort */ }
     }
+    remoteSyncedBooks.delete(id);
     const books = get().books.filter((item) => item.id !== id);
     const highlights = get().highlights.filter((item) => item.book_id !== id);
     const urls = { ...get().faceUrls };

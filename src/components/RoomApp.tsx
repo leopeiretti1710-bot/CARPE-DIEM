@@ -121,6 +121,7 @@ export default function RoomApp() {
 
 
   const books = useLibraryStore((s) => s.books);
+  const identifyingBookId = useLibraryStore((s) => s.identifyingBookId);
   const updateBookFace = useLibraryStore((s) => s.updateBookFace);
   const identifyBook = useLibraryStore((s) => s.identifyBook);
   const setLibraryNotice = useLibraryStore((s) => s.setNotice);
@@ -261,24 +262,31 @@ export default function RoomApp() {
 
   const commitCapture = useCallback(
     async (blob: Blob, identify: boolean) => {
-      if (!scanner) return;
-      if (!scanner.bookId) {
-        // Libro nuevo: recién se persiste cuando hay una imagen confirmada.
-        const book = await useLibraryStore.getState().createBookWithFace(scanner.slot, scanner.face, blob);
-        setInspectorId(book.id);
-        setFocusMode('libro');
+      if (!scanner) throw new Error('No hay una captura activa. Probá de nuevo.');
+      try {
+        if (!scanner.bookId) {
+          // Libro nuevo: se crea primero (local + sync best-effort) y se abre el inspector.
+          const book = await useLibraryStore.getState().createBookWithFace(scanner.slot, scanner.face, blob);
+          setInspectorId(book.id);
+          setFocusMode('libro');
+          setLibraryNotice('Foto guardada correctamente.');
+          // Identificación en segundo plano: el inspector ya está abierto con el libro nuevo.
+          void identifyBook(book.id, blob, scanner.face);
+          return;
+        }
+        await updateBookFace(scanner.bookId, scanner.face, blob);
         setLibraryNotice('Foto guardada correctamente.');
-        if (identify) void identifyBook(book.id, blob, scanner.face);
-        return;
-      }
-      await updateBookFace(scanner.bookId, scanner.face, blob);
-      setLibraryNotice('Foto guardada correctamente.');
-      if (identify) {
-        setInspectorId(scanner.bookId);
-        setFocusMode('libro');
-        void identifyBook(scanner.bookId, blob, scanner.face);
-      } else if (!inspectorId) {
-        setInspectorId(scanner.bookId);
+        if (identify) {
+          setInspectorId(scanner.bookId);
+          setFocusMode('libro');
+          void identifyBook(scanner.bookId, blob, scanner.face);
+        } else if (!inspectorId) {
+          setInspectorId(scanner.bookId);
+        }
+      } catch (err) {
+        const message = err instanceof Error ? err.message : 'No se pudo guardar la foto.';
+        setLibraryNotice('No se pudo guardar la foto: ' + message);
+        throw err;
       }
     },
     [scanner, updateBookFace, identifyBook, setFocusMode, setLibraryNotice, inspectorId],
@@ -327,10 +335,22 @@ export default function RoomApp() {
         {scanner && (
           <BookFaceScanner
             face={scanner.face}
+            newBook={!scanner.bookId}
+            onFaceChange={(nextFace) => setScanner((prev) => (prev ? { ...prev, face: nextFace } : prev))}
             onClose={() => setScanner(null)}
             onCapture={(blob) => commitCapture(blob, false)}
             onCaptureAndIdentify={(blob) => commitCapture(blob, true)}
           />
+        )}
+
+        {identifyingBookId && !scanner && (
+          <div
+            className="top-safe pointer-events-none absolute left-1/2 z-50 -translate-x-1/2 rounded-full px-4 py-2 text-xs font-semibold shadow-lg"
+            style={{ backgroundColor: '#FAF4EC', border: '1px solid #D9CBB8', color: '#5A433A' }}
+            role="status"
+          >
+            Identificando libro...
+          </div>
         )}
 
         {shopOpen && <FurnitureShopModal initialTab={shopTab} onClose={() => setShopOpen(false)} />}

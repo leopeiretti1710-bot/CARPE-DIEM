@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
-import { ChevronLeft, X } from 'lucide-react';
+import { X } from 'lucide-react';
 
 export type WheelMenuItem = {
   id: string;
@@ -98,7 +98,7 @@ export function Mp3ClickWheel({
     startX: number;
     startY: number;
   } | null>(null);
-  const tapGuardRef = useRef(false);
+  const tapGuardRef = useRef(0);
   const ringRef = useRef<HTMLDivElement | null>(null);
   const [pulse, setPulse] = useState(0);
 
@@ -122,12 +122,12 @@ export function Mp3ClickWheel({
     try { (navigator as any)?.vibrate?.(6); } catch { /* noop */ }
   };
 
-  // Ejecuta la acción en pointerUp y bloquea el onClick posterior para no disparar dos veces.
+  // Ejecuta la acción en pointerUp y bloquea el onClick posterior (móvil puede demorarlo) para no disparar dos veces.
   const fireTap = (action: () => void) => {
-    if (tapGuardRef.current) return;
-    tapGuardRef.current = true;
+    const now = performance.now();
+    if (now - tapGuardRef.current < 400) return;
+    tapGuardRef.current = now;
     action();
-    window.setTimeout(() => { tapGuardRef.current = false; }, 0);
   };
 
   const tapProps = (action: () => void) => ({
@@ -251,39 +251,38 @@ export function Mp3ClickWheel({
   }
 
   const hint = hintFor(active, title);
+  const showBack = canGoBack || forceOpen;
 
   return (
     <div className="pointer-events-none absolute z-40" style={{ bottom: 'calc(16px + env(safe-area-inset-bottom))', ...sidePos }}>
       <div className="pointer-events-auto flex flex-col gap-2" style={{ alignItems: side === 'left' ? 'flex-start' : 'flex-end' }}>
-        {/* Display recto: nombre grande del ítem activo + pista + Volver/Cerrar */}
-        {!forceOpen && (
-          <div
-            className="flex items-center gap-2 rounded-2xl px-2.5 py-2 shadow-lg"
-            style={{ maxWidth: 'min(250px, calc(100vw - 24px))', backgroundColor: 'rgba(250,244,236,0.97)', border: '1px solid #D9CBB8', boxShadow: '0 2px 0 #CBBBA6' }}
+        {/* Display recto: siempre visible cuando el aro está abierto, incluido focusMode */}
+        <div
+          className="flex items-center gap-2 rounded-2xl px-2.5 py-2 shadow-lg"
+          style={{ maxWidth: 'min(250px, calc(100vw - 24px))', backgroundColor: 'rgba(250,244,236,0.97)', border: '1px solid #D9CBB8', boxShadow: '0 2px 0 #CBBBA6' }}
+        >
+          <button
+            type="button"
+            {...tapProps(() => { if (showBack) onBack(); else onClose(); })}
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl"
+            style={{ backgroundColor: '#EFE5D8', color: '#5A433A', touchAction: 'manipulation' }}
+            aria-label={showBack ? 'Volver' : 'Cerrar'}
+            title={showBack ? 'Volver' : 'Cerrar'}
           >
-            <button
-              type="button"
-              {...tapProps(() => { if (canGoBack) onBack(); else onClose(); })}
-              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl"
-              style={{ backgroundColor: '#EFE5D8', color: '#5A433A', touchAction: 'manipulation' }}
-              aria-label={canGoBack ? 'Volver' : 'Cerrar'}
-              title={canGoBack ? 'Volver' : 'Cerrar'}
-            >
-              {canGoBack ? <ChevronLeft size={18} /> : <X size={18} />}
-            </button>
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-bold leading-tight" style={{ color: '#3B2F2A' }}>
-                {active?.label ?? title}
-              </p>
-              <p className="truncate text-[10px] leading-tight" style={{ color: '#8A7568' }}>
-                {hint ? hint + ' · ' : ''}{count > 0 ? (safeIndex + 1) + '/' + count : '0/0'}
-              </p>
-              <p className="truncate text-[9px] leading-tight" style={{ color: '#A0897B' }}>
-                Tocá el centro para abrir
-              </p>
-            </div>
+            {showBack ? <span className="text-lg font-bold leading-none">←</span> : <X size={18} />}
+          </button>
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-sm font-bold leading-tight" style={{ color: '#3B2F2A' }}>
+              {active?.label ?? title}
+            </p>
+            <p className="truncate text-[10px] leading-tight" style={{ color: '#8A7568' }}>
+              {hint ? hint + ' · ' : ''}{count > 0 ? (safeIndex + 1) + '/' + count : '0/0'}
+            </p>
+            <p className="truncate text-[9px] leading-tight" style={{ color: '#A0897B' }}>
+              Tocá el centro para abrir
+            </p>
           </div>
-        )}
+        </div>
 
         {/* wheel: touch-action: none solo donde se arrastra */}
         <div
