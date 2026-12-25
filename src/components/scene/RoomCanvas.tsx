@@ -150,8 +150,9 @@ function computeRoomCamera(aspect: number, mobilePortrait: boolean, fovDeg: numb
   const width = maxR - minR;
   const height = maxU - minU;
   const usableV = tanV * (mobilePortrait ? 0.66 : 1);
-  const pad = mobilePortrait ? 1.08 : 1.0;
-  const dist = Math.max((height / 2 * pad) / usableV, (width / 2 * pad) / tanH) + maxD;
+  // En móvil acercamos el diorama hasta ~92% del ancho útil (ventana izq. y biblioteca der. siguen enteras).
+  const pad = 1.0;
+  const dist = Math.max((height / 2 * pad) / usableV, (width / 2 * pad) / tanH) + maxD * (mobilePortrait ? 0.7 : 1);
   const centerR = (minR + maxR) / 2;
   const centerU = (minU + maxU) / 2;
   // Bajar el objetivo desplaza la escena hacia arriba en pantalla (centro de los 2/3 superiores).

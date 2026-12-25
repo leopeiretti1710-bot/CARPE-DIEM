@@ -16,3 +16,11 @@
 - **Fase 3:** librería 3D interactiva + calendario mensual dinámico.
 
 No implementar la Fase 2 ni la Fase 3 hasta que se soliciten explícitamente.
+
+## Cierre automático (Vercel + Supabase)
+- Al terminar una tanda cuyo `npm run build` y `npx astro check` hayan pasado sin errores:
+  1. Revisar `git status` y `git diff --stat`. Stagear solo archivos reales del proyecto (`src/`, `public/`, `scripts/`, `supabase/`, `AGENTS.md`, config raíz si cambió), excluyendo `.env*`, `_assets/`, `*.zip`, `kenney_furniture-kit/`, `.tmp-*` y `tmp-smoke-*`.
+  2. Hacer commit corto y descriptivo y ejecutar `git push` (sin `--force`) para disparar el redeploy automático de Vercel (`https://carpe-diem-psi.vercel.app/`).
+  3. Solo si hubo cambios en `supabase/migrations/` o `supabase/functions/`, intentar aplicarlos de forma no interactiva (sin esperar login/TTY): si la CLI no está autenticada, frenar al toque e informar el comando exacto pendiente.
+  4. Never re-run `supabase start` ni exponer `.env` / secretos.
+  5. Si el build/check falló, NO hacer commit ni push.

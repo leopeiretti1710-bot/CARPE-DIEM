@@ -330,21 +330,40 @@ function distance(a: Point, b: Point): number {
  * Estimates the aspect ratio (width / height) of a quadrilateral by averaging
  * the lengths of opposite edges. Quad order: TL, TR, BR, BL.
  */
-export function quadToAspectRatio(quad: Quad): number {
+function quadAverageSides(quad: Quad): { avgWidth: number; avgHeight: number } {
   const [tl, tr, br, bl] = quad;
   const topWidth = distance(tl, tr);
   const bottomWidth = distance(bl, br);
   const leftHeight = distance(tl, bl);
   const rightHeight = distance(tr, br);
+  return {
+    avgWidth: (topWidth + bottomWidth) / 2,
+    avgHeight: (leftHeight + rightHeight) / 2,
+  };
+}
 
-  const avgWidth = (topWidth + bottomWidth) / 2;
-  const avgHeight = (leftHeight + rightHeight) / 2;
-
+export function quadToAspectRatio(quad: Quad): number {
+  const { avgWidth, avgHeight } = quadAverageSides(quad);
   if (avgHeight < 1e-6) {
     return 1;
   }
   const ratio = avgWidth / avgHeight;
   return ratio > 0 ? ratio : 1;
+}
+
+/**
+ * Output size proportional to the real pixel lengths of the quad's opposite sides,
+ * scaled so the longest side never exceeds maxSide (1024 by default), keeping aspect.
+ */
+export function quadToOutputSize(quad: Quad, maxSide = 1024): { width: number; height: number } {
+  const { avgWidth, avgHeight } = quadAverageSides(quad);
+  const longest = Math.max(avgWidth, avgHeight);
+  if (longest < 1e-6) return { width: 512, height: 512 };
+  const scale = maxSide / longest;
+  return {
+    width: Math.max(64, Math.round(avgWidth * scale)),
+    height: Math.max(64, Math.round(avgHeight * scale)),
+  };
 }
 
 /**
@@ -390,6 +409,9 @@ type DetectOptions = {
   downscale?: number;
 };
 
+// Canvas chico reutilizable para no asignar memoria en cada lectura de cámara.
+let detectCanvas: HTMLCanvasElement | null = null;
+
 /**
  * Best-effort book/page quadrilateral detection from a canvas/image source.
  * Runs on a downscaled grayscale buffer (Sobel + threshold + contour-ish scan).
@@ -400,13 +422,16 @@ export function detectBookQuad(source: CanvasImageSource, options: DetectOptions
   const sh = (source as any).naturalHeight ?? (source as any).videoHeight ?? (source as any).height ?? 0;
   if (!sw || !sh) return null;
 
-  const maxDim = options.downscale ?? 320;
+  const maxDim = options.downscale ?? 180;
   const scale = Math.min(1, maxDim / Math.max(sw, sh));
   const w = Math.max(80, Math.round(sw * scale));
   const h = Math.max(80, Math.round(sh * scale));
-  const canvas = document.createElement('canvas');
-  canvas.width = w; canvas.height = h;
-  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  if (!detectCanvas) detectCanvas = document.createElement('canvas');
+  if (detectCanvas.width !== w || detectCanvas.height !== h) {
+    detectCanvas.width = w;
+    detectCanvas.height = h;
+  }
+  const ctx = detectCanvas.getContext('2d', { willReadFrequently: true });
   if (!ctx) return null;
   ctx.drawImage(source as any, 0, 0, w, h);
   const img = ctx.getImageData(0, 0, w, h).data;
@@ -442,7 +467,8 @@ export function detectBookQuad(source: CanvasImageSource, options: DetectOptions
       if (m > maxMag) maxMag = m;
     }
   }
-  const threshold = maxMag * 0.22;
+  // Umbral más tolerante para lomos de bajo contraste o fondos cargados.
+  const threshold = maxMag * 0.16;
   const edgeArr = new Uint8Array(w * h);
   for (let i = 0; i < mag.length; i++) edgeArr[i] = mag[i] > threshold ? 1 : 0;
 
@@ -460,7 +486,7 @@ export function detectBookQuad(source: CanvasImageSource, options: DetectOptions
     }
   }
   const area = w * h;
-  if (edgeCount < area * 0.01 || maxX - minX < w * 0.25 || maxY - minY < h * 0.2) return null;
+  if (edgeCount < area * 0.006 || maxX - minX < w * 0.12 || maxY - minY < h * 0.15) return null;
 
   const clampV = (n:number,min:number,max:number)=>Math.max(min,Math.min(max,n));
   // Refine by scanning inward to dense edge rows/cols around bbox.
@@ -493,16 +519,17 @@ export function detectBookQuad(source: CanvasImageSource, options: DetectOptions
 
   const bw = maxX - minX;
   const bh = maxY - minY;
-  if (bw < w * 0.2 || bh < h * 0.2) return null;
+  if (bw < w * 0.08 || bh < h * 0.15) return null;
 
-  // aspect confidence
+  // aspect confidence (permite lomos verticales angostos sin penalizar su área)
   const detectedRatio = bw / Math.max(1, bh);
   const target = options.targetAspect ?? detectedRatio;
-  const aspectScore = 1 - Math.min(1, Math.abs(Math.log(detectedRatio / target)) / 1.2);
-  const areaScore = Math.min(1, (bw * bh) / (area * 0.85));
-  const fillScore = Math.min(1, edgeCount / (area * 0.12));
-  const score = aspectScore * 0.45 + areaScore * 0.35 + fillScore * 0.2;
-  if (score < 0.28) return null;
+  const aspectScore = 1 - Math.min(1, Math.abs(Math.log(detectedRatio / target)) / 1.5);
+  const areaScore = Math.min(1, (bw * bh) / (area * (target < 0.3 ? 0.2 : 0.65)));
+  const fillScore = Math.min(1, edgeCount / (area * 0.08));
+  const centerScore = 1 - Math.min(1, Math.hypot((minX + maxX) / 2 - w / 2, (minY + maxY) / 2 - h / 2) / (Math.hypot(w, h) / 2));
+  const score = aspectScore * 0.45 + areaScore * 0.2 + fillScore * 0.2 + centerScore * 0.15;
+  if (score < 0.22) return null;
 
   const inv = 1 / scale;
   const quad: Quad = [
