@@ -1,12 +1,15 @@
-﻿import { Component, useCallback, useEffect, useState, type ReactNode } from 'react';
+﻿import { Component, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { RoomCanvas } from './scene/RoomCanvas';
 import { RadialWheelMenu } from './hud/RadialWheelMenu';
-import { FurnitureShopModal } from './hud/FurnitureShopModal';
+import { FurnitureShopModal, type ShopTab } from './hud/FurnitureShopModal';
 import { BookInspector3D } from './library/BookInspector3D';
 import { BookFaceScanner } from './library/BookFaceScanner';
 import { AuthPanel } from './auth/AuthPanel';
+import { OnboardingTutorial } from './hud/OnboardingTutorial';
+import { getCurrentUserId } from '../lib/supabase';
 import { useRoomStore, getThemeBackground } from '../store/useRoomStore';
-import { useLibraryStore } from '../store/useLibraryStore';
+import { useLibraryStore, type ShelfSlot } from '../store/useLibraryStore';
+import { addMonths, localDateKey } from '../lib/calendarTexture';
 import type { BookFace } from '../data/library';
 
 type BoundaryProps = { children: ReactNode };
@@ -107,8 +110,14 @@ export default function RoomApp() {
 
   const [panel, setPanel] = useState<Panel>(null);
   const [shopOpen, setShopOpen] = useState(false);
+  const [shopTab, setShopTab] = useState<ShopTab>('todo');
   const [inspectorId, setInspectorId] = useState<string | null>(null);
-  const [scanner, setScanner] = useState<{ bookId: string; face: BookFace } | null>(null);
+  // bookId null = libro nuevo: recién se crea cuando se confirma una captura válida.
+  const [scanner, setScanner] = useState<{ bookId: string | null; face: BookFace; slot?: ShelfSlot } | null>(null);
+  const [onboardingKey, setOnboardingKey] = useState<string | null>(null);
+  const [onboardingDone, setOnboardingDone] = useState(true);
+  const [tutorialForceStep, setTutorialForceStep] = useState<number | null>(null);
+  const lastCalendarNavRef = useRef<{ id: string; time: number }>({ id: '', time: 0 });
 
 
   const books = useLibraryStore((s) => s.books);
@@ -121,6 +130,19 @@ export default function RoomApp() {
   useEffect(() => { document.body.style.backgroundColor = bg; }, [bg]);
   useEffect(() => { void syncFromCloud(); }, [syncFromCloud]);
   useEffect(() => {
+    let cancelled = false;
+    const resolveKey = (uid: string | null) => {
+      if (cancelled) return;
+      const key = `carpe-diem:onboarding:v1:${uid || 'guest'}`;
+      let done = false;
+      try { done = window.localStorage.getItem(key) === 'done'; } catch { done = false; }
+      setOnboardingKey(key);
+      setOnboardingDone(done);
+    };
+    void getCurrentUserId().then(resolveKey).catch(() => resolveKey(null));
+    return () => { cancelled = true; };
+  }, [panel, inspectorId, shopOpen, scanner, focusMode]);
+  useEffect(() => {
     const openBook = (e: Event) => {
       const { bookId } = (e as CustomEvent<{bookId:string}>).detail || {};
       if (!bookId) return;
@@ -128,9 +150,9 @@ export default function RoomApp() {
       setFocusMode('libro');
     };
     const openScanner = (e: Event) => {
-      const d = (e as CustomEvent<{bookId:string; face:'spine'|'cover'}>).detail;
-      if (!d?.bookId) return;
-      setScanner({ bookId: d.bookId, face: d.face || 'spine' });
+      const d = (e as CustomEvent<{ bookId?: string; face?: BookFace; slot?: ShelfSlot }>).detail;
+      if (!d) return;
+      setScanner({ bookId: d.bookId ?? null, face: d.face ?? 'spine', slot: d.slot });
     };
     window.addEventListener('open-book', openBook as EventListener);
     window.addEventListener('open-book-scanner', openScanner as EventListener);
@@ -145,39 +167,45 @@ export default function RoomApp() {
       const id = (e as CustomEvent<string>).detail;
       const st = useRoomStore.getState();
       const curMonth = st.calendarViewMonth;
-      const [y, m] = curMonth.split('-').map(Number);
       if (id === 'cal-today') {
-        const d = new Date();
-        const today = d.toISOString().slice(0,10);
+        const today = localDateKey();
+        st.setCalendarViewMonth(today.slice(0, 7));
         st.setCalendarCursor(today);
-        st.setCalendarViewMonth(today.slice(0,7));
         st.setCalendarView('month');
       } else if (id === 'cal-prev' || id === 'cal-next') {
-        const delta = id === 'cal-next' ? 1 : -1;
-        const nd = new Date(y, (m - 1) + delta, 1);
-        const nextMonth = `${nd.getFullYear()}-${String(nd.getMonth() + 1).padStart(2,'0')}`;
+        // Un solo avance por gesto: ignoramos disparos duplicados del mismo botón.
+        const now = performance.now();
+        if (lastCalendarNavRef.current.id === id && now - lastCalendarNavRef.current.time < 250) return;
+        lastCalendarNavRef.current = { id, time: now };
+        const nextMonth = addMonths(curMonth, id === 'cal-next' ? 1 : -1);
+        const [nextYear, nextMonthNum] = nextMonth.split('-').map(Number);
+        const dayNum = Math.min(Number(st.calendarCursor.slice(8, 10)) || 1, new Date(nextYear, nextMonthNum, 0).getDate());
         st.setCalendarViewMonth(nextMonth);
-        const dayNum = Math.min(Number(st.calendarCursor.slice(8,10)) || 1, new Date(nd.getFullYear(), nd.getMonth()+1, 0).getDate());
-        st.setCalendarCursor(`${nextMonth}-${String(dayNum).padStart(2,'0')}`);
+        st.setCalendarCursor(`${nextMonth}-${String(dayNum).padStart(2, '0')}`);
         st.setCalendarView('month');
       } else if (id === 'cal-add') {
-        const today = new Date().toISOString().slice(0,10);
+        const today = localDateKey();
+        st.setCalendarViewMonth(today.slice(0, 7));
         st.setCalendarCursor(today);
-        st.setCalendarViewMonth(today.slice(0,7));
         st.setCalendarDayMode('quick');
         st.setCalendarView('day');
       } else if (id === 'cal-plan') {
-        const today = new Date().toISOString().slice(0,10);
+        const today = localDateKey();
+        st.setCalendarViewMonth(today.slice(0, 7));
         st.setCalendarCursor(today);
-        st.setCalendarViewMonth(today.slice(0,7));
         st.setCalendarDayMode('plan');
         st.setCalendarView('day');
       } else if (id === 'open-day') {
         st.setCalendarView('day');
       } else if (id === 'lib-add') {
-        void (async()=>{ const b = await useLibraryStore.getState().createBook(); setInspectorId(b.id); setFocusMode('libro'); })();
+        void (async () => {
+          const book = await useLibraryStore.getState().createBook();
+          setInspectorId(book.id);
+          setFocusMode('libro');
+        })();
       } else if (id === 'lib-scan') {
-        void (async()=>{ const b = await useLibraryStore.getState().createBook(); setScanner({bookId:b.id, face:'spine'}); })();
+        // Todavía no hay libro: se crea solo si se confirma una captura válida.
+        setScanner({ bookId: null, face: 'spine' });
       } else if (id === 'book-faces' || id === 'book-notes' || id === 'book-frags' || id === 'book-settings') {
         window.dispatchEvent(new CustomEvent('inspector-tab', { detail: id }));
       } else if (id === 'book-mode') {
@@ -193,7 +221,30 @@ export default function RoomApp() {
     return () => { window.removeEventListener('calendar-action', handler); window.removeEventListener('library-action', handler); };
   }, [setFocusMode]);
 
+  const openShop = useCallback((tab: ShopTab = 'todo') => {
+    setPanel(null);
+    setShopTab(tab);
+    setShopOpen(true);
+  }, []);
+
+  const finishTutorial = useCallback(() => {
+    if (onboardingKey) {
+      try { window.localStorage.setItem(onboardingKey, 'done'); } catch { /* noop */ }
+    }
+    setOnboardingDone(true);
+    setTutorialForceStep(null);
+  }, [onboardingKey]);
+
+  const openTutorial = useCallback(() => {
+    setPanel(null);
+    setTutorialForceStep(1);
+  }, []);
+
+  const showTutorial = !!onboardingKey && (tutorialForceStep !== null || !onboardingDone)
+    && !shopOpen && !inspectorId && !scanner && panel === null && focusMode === 'none';
+
   const closeTop = useCallback(() => {
+    if (showTutorial) { finishTutorial(); return; }
     if (scanner) setScanner(null);
     else if (inspectorId) setInspectorId(null);
     else if (shopOpen) setShopOpen(false);
@@ -204,31 +255,33 @@ export default function RoomApp() {
       if (store.ghost) store.cancelPlacement();
       else if (store.selectedId) store.selectItem(null);
     }
-  }, [scanner, inspectorId, panel, shopOpen]);
+  }, [scanner, inspectorId, panel, shopOpen, showTutorial, finishTutorial]);
 
 
 
-  const handleCapture = useCallback(
-    async (blob: Blob) => {
+  const commitCapture = useCallback(
+    async (blob: Blob, identify: boolean) => {
       if (!scanner) return;
+      if (!scanner.bookId) {
+        // Libro nuevo: recién se persiste cuando hay una imagen confirmada.
+        const book = await useLibraryStore.getState().createBookWithFace(scanner.slot, scanner.face, blob);
+        setInspectorId(book.id);
+        setFocusMode('libro');
+        setLibraryNotice('Foto guardada correctamente.');
+        if (identify) void identifyBook(book.id, blob, scanner.face);
+        return;
+      }
       await updateBookFace(scanner.bookId, scanner.face, blob);
       setLibraryNotice('Foto guardada correctamente.');
+      if (identify) {
+        setInspectorId(scanner.bookId);
+        setFocusMode('libro');
+        void identifyBook(scanner.bookId, blob, scanner.face);
+      } else if (!inspectorId) {
+        setInspectorId(scanner.bookId);
+      }
     },
-    [scanner, updateBookFace, setLibraryNotice],
-  );
-
-  const handleCaptureAndIdentify = useCallback(
-    async (blob: Blob) => {
-      if (!scanner) return;
-      // 1) Guardar lomo y mostrarlo ya en el libro 3D
-      await updateBookFace(scanner.bookId, scanner.face, blob);
-      // 2) Abrir inspector para que el usuario vea el lomo y el estado "Identificando..."
-      setInspectorId(scanner.bookId);
-      setFocusMode('libro');
-      // 3) Identificar en segundo plano (la store maneja fallback elegante)
-      void identifyBook(scanner.bookId, blob, scanner.face);
-    },
-    [scanner, updateBookFace, identifyBook, setFocusMode],
+    [scanner, updateBookFace, identifyBook, setFocusMode, setLibraryNotice, inspectorId],
   );
 
   if (!webglOk) {
@@ -240,7 +293,7 @@ export default function RoomApp() {
 
   return (
     <ErrorBoundary>
-      <div className="relative h-full w-full overflow-hidden" style={{ backgroundColor: bg }}>
+      <div className="relative h-[100dvh] w-full overflow-hidden" style={{ backgroundColor: bg }}>
         <KeyboardHandler onEscape={closeTop} />
         <div className="absolute inset-0">
           <RoomCanvas
@@ -256,13 +309,13 @@ export default function RoomApp() {
         </div>
 
         {focusMode === 'none' && !inspectorBook && !scanner && !shopOpen && !panel && !ghost && (
-          <div className="pointer-events-none absolute left-4 top-4 z-10 rounded-2xl bg-white/72 px-3 py-2 shadow-sm backdrop-blur">
+          <div className="top-safe pointer-events-none absolute left-4 top-4 z-10 rounded-2xl bg-white/72 px-3 py-2 shadow-sm backdrop-blur">
             <p className="text-sm font-semibold text-[#6A5666]">Mi oficina 3D</p>
             <p className="text-[11px] text-[#8A7A86]">Tu rincón, a tu ritmo.</p>
           </div>
         )}
 
-        {panel === 'cuenta' && <AuthPanel onClose={() => setPanel(null)} />}
+        {panel === 'cuenta' && <AuthPanel onClose={() => setPanel(null)} onOpenTutorial={openTutorial} />}
         {inspectorBook && (
           <BookInspector3D
             book={inspectorBook}
@@ -275,26 +328,31 @@ export default function RoomApp() {
           <BookFaceScanner
             face={scanner.face}
             onClose={() => setScanner(null)}
-            onCapture={async (blob) => {
-              await handleCapture(blob);
-              // Si no es lomo (o no hubo identify), dejamos el inspector abierto si ya estaba.
-              if (!inspectorId) setInspectorId(scanner.bookId);
-            }}
-            onCaptureAndIdentify={handleCaptureAndIdentify}
+            onCapture={(blob) => commitCapture(blob, false)}
+            onCaptureAndIdentify={(blob) => commitCapture(blob, true)}
           />
         )}
 
-        {shopOpen && <FurnitureShopModal onClose={() => setShopOpen(false)} />}
+        {shopOpen && <FurnitureShopModal initialTab={shopTab} onClose={() => setShopOpen(false)} />}
 
-        {!inspectorBook && !scanner && !shopOpen && (
+        {!inspectorBook && !scanner && (
           <RadialWheelMenu
             onOpenLibrary={() => { setFocusMode('biblioteca'); setPanel(null); }}
             onOpenCalendar={() => { setFocusMode('calendario'); useRoomStore.getState().setCalendarView('month'); setPanel(null); }}
             onOpenAccount={() => { setPanel((p) => p === 'cuenta' ? null : 'cuenta'); }}
-            onOpenShop={() => { setPanel(null); setShopOpen(true); }}
+            onOpenShop={() => openShop('todo')}
+            onOpenSurfaces={() => openShop('superficies')}
+            hidden={shopOpen}
           />
         )}
-        {/* Menu also available when panel open? keep hidden to avoid overlap; panel has close */}
+        {/* Dial se oculta/desvanece mientras la tienda está abierta para no asomar detrás. */}
+        {showTutorial && (
+          <OnboardingTutorial
+            key={tutorialForceStep ?? 'auto'}
+            initialStep={tutorialForceStep ?? 1}
+            onFinish={finishTutorial}
+          />
+        )}
       </div>
     </ErrorBoundary>
   );

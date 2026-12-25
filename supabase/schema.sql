@@ -72,6 +72,17 @@ alter table public.rooms add column if not exists name text;
 alter table public.rooms add column if not exists theme text;
 alter table public.rooms add column if not exists created_at timestamptz not null default now();
 alter table public.rooms add column if not exists updated_at timestamptz not null default now();
+alter table public.rooms add column if not exists floor_style text;
+alter table public.rooms add column if not exists floor_color text;
+alter table public.rooms add column if not exists wall_target text;
+alter table public.rooms add column if not exists wall_style text;
+alter table public.rooms add column if not exists wall_color text;
+alter table public.rooms add column if not exists left_wall_style text;
+alter table public.rooms add column if not exists left_wall_color text;
+alter table public.rooms add column if not exists back_wall_style text;
+alter table public.rooms add column if not exists back_wall_color text;
+alter table public.rooms add column if not exists curtain_color text;
+alter table public.rooms add column if not exists window_frame text;
 
 alter table public.rooms enable row level security;
 

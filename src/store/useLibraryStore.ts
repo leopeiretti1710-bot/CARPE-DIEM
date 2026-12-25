@@ -9,6 +9,7 @@ import {
 } from '../lib/supabase';
 import { fetchImageBlob, identifyBookFromImage, normalizeIsbn, type IdentifyCandidate, type IdentifyBookResult } from '../lib/bookIdentification';
 import {
+  DEMO_BOOKS,
   emptyBook,
   FACE_FIELDS,
   localUserId,
@@ -31,8 +32,17 @@ export function positionFromSlot(shelf: number, index: number): number {
   return shelf * BOOKS_PER_SHELF + index;
 }
 export function normalizeBookSlot(book: LibraryBook): LibraryBook {
-  const slot = slotFromPosition((book as any).shelf_position ?? 0);
-  return { ...book, shelf_position: positionFromSlot(slot.shelf, slot.index) };
+  const raw = book && typeof book === 'object' ? book : null;
+  const safe: LibraryBook = raw
+    ? { ...raw }
+    : emptyBook(typeof window === 'undefined' ? 'local' : localUserId());
+  const slot = slotFromPosition(safe.shelf_position);
+  return {
+    ...safe,
+    title: typeof safe.title === 'string' && safe.title.trim() ? safe.title : 'Libro sin título',
+    author: typeof safe.author === 'string' && safe.author.trim() ? safe.author : 'Autor desconocido',
+    shelf_position: positionFromSlot(slot.shelf, slot.index),
+  };
 }
 
 const BOOKS_KEY = 'mi-oficina-3d-books-v1';
@@ -75,6 +85,7 @@ type LibraryState = {
   lastIdentification: Record<string, IdentifyBookResult | undefined>;
   syncFromCloud: () => Promise<void>;
   createBook: (slot?: ShelfSlot) => Promise<LibraryBook>;
+  createBookWithFace: (slot: ShelfSlot | undefined, face: BookFace, blob: Blob) => Promise<LibraryBook>;
   identifyBook: (bookId: string, blob: Blob, face: BookFace) => Promise<IdentifyBookResult>;
   applyIdentifiedCandidate: (bookId: string, candidate: IdentifyCandidate) => Promise<void>;
   updateBook: (id: string, patch: Partial<LibraryBook>) => Promise<void>;
@@ -156,7 +167,12 @@ function getNextFreeShelfPosition(books: LibraryBook[]): number {
   return books.length;
 }
 export const useLibraryStore = create<LibraryState>((set, get) => ({
-  books: (() => { const b = readLocal<LibraryBook[]>(BOOKS_KEY, []); return b.map(normalizeBookSlot); })(),
+  books: (() => {
+    // Sin sesión y sin libros guardados mostramos la única fuente demo.
+    const stored = readLocal<LibraryBook[] | null>(BOOKS_KEY, null);
+    const source = Array.isArray(stored) && stored.length > 0 ? stored : DEMO_BOOKS;
+    return source.map(normalizeBookSlot);
+  })(),
   highlights: readLocal<BookHighlight[]>(HIGHLIGHTS_KEY, []),
   events: readLocal<CalendarEvent[]>(EVENTS_KEY, []),
   dailyNotes: readLocal<DailyNote[]>(DAILY_NOTES_KEY, []),
@@ -341,6 +357,21 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     set({ books: [...get().books, toCreate] });
     writeLocal(BOOKS_KEY, get().books);
     return toCreate;
+  },
+
+  createBookWithFace: async (slot, face, blob) => {
+    let created: LibraryBook | null = null;
+    try {
+      created = await get().createBook(slot);
+      await get().updateBookFace(created.id, face, blob);
+      return created;
+    } catch (error) {
+      // Si falla la subida, no dejamos un libro vacío "fantasma".
+      if (created) {
+        try { await get().deleteBook(created.id); } catch { /* limpieza best-effort */ }
+      }
+      throw error;
+    }
   },
 
   updateBook: async (id, patch) => {

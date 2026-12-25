@@ -1,8 +1,8 @@
-import { Suspense, useEffect, useRef, useState } from 'react';
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { ContactShadows, OrbitControls } from '@react-three/drei';
 import * as THREE from 'three';
-import { useRoomStore, getThemeBackground } from '../../store/useRoomStore';
+import { useRoomStore } from '../../store/useRoomStore';
 import { CATALOG_BY_ID } from '../../data/catalog';
 import { getPlacementWorldPosition } from '../../utils/grid';
 import { CutawayRoom } from './CutawayRoom';
@@ -16,12 +16,42 @@ type Props = {
 
 const noRaycast = () => {};
 
+const BG_BY_THEME = {
+  dia: { center: '#F3FAF8', mid: '#DCEDEA', edge: '#BFD6D1' },      // teal suave
+  tarde: { center: '#FFF3E8', mid: '#F7DDCA', edge: '#EBC9B2' },    // durazno suave
+  noche: { center: '#283457', mid: '#1E2845', edge: '#161D33' },     // índigo
+} as const;
+
 function SceneBackground() {
   const theme = useRoomStore((s) => s.lightTheme);
   const { scene } = useThree();
+  const texture = useMemo(() => {
+    const colors = BG_BY_THEME[theme];
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 512;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      const gradient = ctx.createRadialGradient(256, 196, 24, 256, 256, 380);
+      gradient.addColorStop(0, colors.center);
+      gradient.addColorStop(0.58, colors.mid);
+      gradient.addColorStop(1, colors.edge);
+      ctx.fillStyle = gradient;
+      ctx.fillRect(0, 0, 512, 512);
+    }
+    const result = new THREE.CanvasTexture(canvas);
+    result.colorSpace = THREE.SRGBColorSpace;
+    result.needsUpdate = true;
+    return result;
+  }, [theme]);
+
   useEffect(() => {
-    scene.background = new THREE.Color(getThemeBackground(theme));
-  }, [scene, theme]);
+    scene.background = texture;
+    return () => {
+      if (scene.background === texture) scene.background = null;
+      texture.dispose();
+    };
+  }, [scene, texture]);
   return null;
 }
 
@@ -72,7 +102,7 @@ function RoomContent({ onOpenLibrary, onOpenCalendar }: Props) {
     <group>
       <CutawayRoom />
       <ContactShadows
-        position={[0, 0.004, 0]}
+        position={[0, 0.01, 0]}
         scale={6.4}
         opacity={theme === 'noche' ? 0.22 : 0.32}
         blur={2.6}
@@ -90,6 +120,50 @@ function RoomContent({ onOpenLibrary, onOpenCalendar }: Props) {
   );
 }
 
+// Encuadre calculado con el tamaño real del cuarto (5.0 x 3.0 x 5.0), FOV y aspect.
+// En móvil portrait el diorama ocupa los 2/3 superiores; el tercio inferior queda libre para Mp3ClickWheel.
+function computeRoomCamera(aspect: number, mobilePortrait: boolean, fovDeg: number) {
+  const fov = THREE.MathUtils.degToRad(fovDeg);
+  const tanV = Math.tan(fov / 2);
+  const tanH = tanV * Math.max(0.2, aspect);
+  const dir = new THREE.Vector3(1, 0.76, 1).normalize();
+  const right = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), dir).normalize();
+  const up = new THREE.Vector3().crossVectors(dir, right).normalize();
+  const anchor = new THREE.Vector3(0, 1.4, 0);
+
+  let minR = Infinity, maxR = -Infinity, minU = Infinity, maxU = -Infinity, maxD = 0;
+  for (const x of [-2.5, 2.5]) {
+    for (const y of [0, 3]) {
+      for (const z of [-2.5, 2.5]) {
+        const rel = new THREE.Vector3(x, y, z).sub(anchor);
+        const r = rel.dot(right);
+        const u = rel.dot(up);
+        const d = rel.dot(dir);
+        minR = Math.min(minR, r);
+        maxR = Math.max(maxR, r);
+        minU = Math.min(minU, u);
+        maxU = Math.max(maxU, u);
+        maxD = Math.max(maxD, d);
+      }
+    }
+  }
+  const width = maxR - minR;
+  const height = maxU - minU;
+  const usableV = tanV * (mobilePortrait ? 0.66 : 1);
+  const pad = mobilePortrait ? 1.08 : 1.0;
+  const dist = Math.max((height / 2 * pad) / usableV, (width / 2 * pad) / tanH) + maxD;
+  const centerR = (minR + maxR) / 2;
+  const centerU = (minU + maxU) / 2;
+  // Bajar el objetivo desplaza la escena hacia arriba en pantalla (centro de los 2/3 superiores).
+  const verticalShift = mobilePortrait ? dist * usableV * 0.333 : height * 0.03;
+  const lateralShift = mobilePortrait ? 0 : width * 0.04;
+  const target = anchor.clone()
+    .addScaledVector(right, centerR + lateralShift)
+    .addScaledVector(up, centerU - verticalShift);
+  const pos = target.clone().addScaledVector(dir, dist);
+  return { pos, target };
+}
+
 function CameraRig() {
   const { camera, size } = useThree();
   const controls = useRef<any>(null);
@@ -103,13 +177,22 @@ function CameraRig() {
     return () => window.removeEventListener('book-dragging', on as EventListener);
   }, []);
 
-  const defaultTarget = new THREE.Vector3(-0.15, 1.0, -0.15);
-  const defaultPos = new THREE.Vector3(8.6, 6.5, 8.6);
+  const aspect = size.width / Math.max(1, size.height);
+  const mobilePortrait = size.width < 768 || aspect < 0.82;
+  const fov = mobilePortrait ? 36 : 28;
+  const defaultCamera = useMemo(() => computeRoomCamera(aspect, mobilePortrait, fov), [aspect, mobilePortrait, fov]);
+
+  useEffect(() => {
+    const perspective = camera as THREE.PerspectiveCamera;
+    perspective.fov = fov;
+    perspective.near = 0.1;
+    perspective.far = 90;
+    perspective.updateProjectionMatrix();
+  }, [camera, fov]);
 
   useFrame((_, delta) => {
-    let desiredTarget = defaultTarget;
-    let desiredPos = defaultPos;
-    const aspect = size.width / Math.max(1, size.height);
+    let desiredTarget = defaultCamera.target;
+    let desiredPos = defaultCamera.pos;
 
     if (focusMode === 'biblioteca' || focusMode === 'libro') {
       const lib = items.find((i) => i.type === 'biblioteca');
@@ -168,7 +251,7 @@ function CameraRig() {
       dampingFactor={0.08}
       target={[-0.15, 1.0, -0.15]}
       minDistance={4}
-      maxDistance={15}
+      maxDistance={40}
       minPolarAngle={0.45}
       maxPolarAngle={1.35}
       minAzimuthAngle={0.1}
@@ -183,9 +266,13 @@ export function RoomCanvas({ onOpenLibrary, onOpenCalendar }: Props) {
   return (
     <Canvas
       shadows
-      dpr={[1, 1.8]}
-      camera={{ fov: 28, position: [8.6, 6.5, 8.6], near: 0.1, far: 50 }}
-      gl={{ antialias: true, alpha: false }}
+      dpr={[1, 2]}
+      camera={{ fov: 28, position: [7.6, 5.8, 7.6], near: 0.1, far: 90 }}
+      gl={{ antialias: true, alpha: false, powerPreference: 'high-performance' }}
+      onCreated={({ gl }) => {
+        gl.toneMapping = THREE.ACESFilmicToneMapping;
+        gl.toneMappingExposure = 1.05;
+      }}
       style={{ width: '100%', height: '100%', display: 'block' }}
     >
       <SceneBackground />

@@ -2,7 +2,9 @@
 import { CATALOG_BY_ID, type CatalogItem } from '../data/catalog';
 import { getCurrentUserId, getSupabase } from '../lib/supabase';
 import { LEFT_WINDOW_CELLS } from '../data/scenery';
+import { DEFAULT_SURFACES, normalizeSurfaces, type RoomSurfaces } from '../data/roomSurfaces';
 import { STARTER_ROOM } from '../data/starterRoom';
+import { localDateKey, localMonthKey } from '../lib/calendarTexture';
 import {
   getFootprint,
   isInsideRoom,
@@ -40,6 +42,7 @@ type RoomState = {
   calendarHoveredDate: string | null;
   calendarDayMode: 'quick' | 'plan';
   lightTheme: LightTheme;
+  surfaces: RoomSurfaces;
   selectedId: string | null;
   activeCatalogId: CatalogItem['id'] | null;
   movingItemId: string | null;
@@ -66,6 +69,7 @@ type RoomState = {
   setCalendarHoveredDate: (date: string | null) => void;
   setCalendarDayMode: (mode: 'quick' | 'plan') => void;
   setLightTheme: (theme: LightTheme) => void;
+  setSurfaces: (patch: Partial<RoomSurfaces>) => void;
   setMenuHand: (hand: 'right' | 'left') => void;
   selectItem: (id: string | null) => void;
   pickCatalogItem: (type: CatalogItem['id'], colorVariant?: string) => void;
@@ -86,6 +90,7 @@ type PersistedState = {
   items: PlacedFurniture[];
   lightTheme: LightTheme;
   menuHand?: 'right' | 'left';
+  surfaces?: RoomSurfaces;
 };
 
 function isCatalogId(value: unknown): value is CatalogItem['id'] {
@@ -118,15 +123,25 @@ function loadPersistedState(): PersistedState | null {
     const lightTheme: LightTheme =
       parsed.lightTheme === 'tarde' || parsed.lightTheme === 'noche' ? parsed.lightTheme : 'dia';
     const menuHand = parsed.menuHand === 'left' ? 'left' : 'right';
-    return { items: parsed.items, lightTheme, menuHand };
+    return {
+      items: parsed.items,
+      lightTheme,
+      menuHand,
+      surfaces: normalizeSurfaces(parsed.surfaces ?? {}),
+    };
   } catch {
     return null;
   }
 }
 
-function persistState(state: Pick<RoomState, 'items' | 'lightTheme' | 'menuHand'>) {
+function persistState(state: Pick<RoomState, 'items' | 'lightTheme' | 'menuHand' | 'surfaces'>) {
   if (typeof window === 'undefined') return;
-  const payload: PersistedState = { items: state.items, lightTheme: state.lightTheme, menuHand: state.menuHand };
+  const payload: PersistedState = {
+    items: state.items,
+    lightTheme: state.lightTheme,
+    menuHand: state.menuHand,
+    surfaces: normalizeSurfaces(state.surfaces),
+  };
   window.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
 }
 
@@ -135,7 +150,11 @@ function makeId(type: string): string {
   return `${type}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
-async function syncRoomItemsToCloud(items: PlacedFurniture[], theme: LightTheme): Promise<void> {
+async function syncRoomItemsToCloud(
+  items: PlacedFurniture[],
+  theme: LightTheme,
+  surfaces: RoomSurfaces,
+): Promise<void> {
   try {
     const sb = getSupabase();
     const uid = await getCurrentUserId();
@@ -147,6 +166,21 @@ async function syncRoomItemsToCloud(items: PlacedFurniture[], theme: LightTheme)
       roomId = (created as { id: string } | null)?.id;
     }
     if (!roomId) return;
+    await sb.from('rooms').update({
+      theme,
+      floor_style: surfaces.floorStyle,
+      floor_color: surfaces.floorColor,
+      wall_target: surfaces.wallTarget,
+      wall_style: surfaces.wallStyle,
+      wall_color: surfaces.wallColor,
+      left_wall_style: surfaces.leftWall.style,
+      left_wall_color: surfaces.leftWall.color,
+      back_wall_style: surfaces.backWall.style,
+      back_wall_color: surfaces.backWall.color,
+      curtain_color: surfaces.curtainColor,
+      window_frame: surfaces.windowFrame,
+      updated_at: new Date().toISOString(),
+    }).eq('id', roomId).eq('user_id', uid);
     await sb.from('room_items').delete().eq('user_id', uid).eq('room_id', roomId);
     if (items.length === 0) return;
     const payload = items.map((i) => ({
@@ -283,6 +317,7 @@ function findSurfaceHost(items: PlacedFurniture[], pointX: number, pointZ: numbe
 const persisted = loadPersistedState();
 const initialItems = persisted && validateAllItems(persisted.items) ? persisted.items : cloneStarter();
 const initialTheme: LightTheme = persisted?.lightTheme ?? 'dia';
+const initialSurfaces: RoomSurfaces = persisted?.surfaces ?? DEFAULT_SURFACES;
 const initialHand: 'right' | 'left' = persisted?.menuHand ?? 'right';
 
 export const useRoomStore = create<RoomState>((set, get) => ({
@@ -290,12 +325,13 @@ export const useRoomStore = create<RoomState>((set, get) => ({
   mode: 'habitacion',
   focusMode: 'none',
   focusedBookId: null,
-  calendarCursor: new Date().toISOString().slice(0,10),
-  calendarViewMonth: new Date().toISOString().slice(0,7),
+  calendarCursor: localDateKey(),
+  calendarViewMonth: localMonthKey(),
   calendarView: 'month',
   calendarHoveredDate: null,
   calendarDayMode: 'quick',
   lightTheme: initialTheme,
+  surfaces: initialSurfaces,
   selectedId: null,
   activeCatalogId: null,
   movingItemId: null,
@@ -312,7 +348,7 @@ export const useRoomStore = create<RoomState>((set, get) => ({
   },
 
   setFocusMode: (focusMode) => {
-    const today = new Date().toISOString().slice(0,10);
+    const today = localDateKey();
     set({
       focusMode,
       selectedId: null,
@@ -334,11 +370,21 @@ export const useRoomStore = create<RoomState>((set, get) => ({
   setCalendarDayMode: (calendarDayMode) => set({ calendarDayMode }),
   setLightTheme: (lightTheme) => {
     set({ lightTheme });
-    persistState({ items: get().items, lightTheme, menuHand: get().menuHand });
+    const { items, menuHand, surfaces } = get();
+    persistState({ items, lightTheme, menuHand, surfaces });
+    void syncRoomItemsToCloud(items, lightTheme, surfaces);
+  },
+  setSurfaces: (patch) => {
+    const { items, lightTheme, menuHand } = get();
+    const surfaces = normalizeSurfaces({ ...get().surfaces, ...patch });
+    set({ surfaces });
+    persistState({ items, lightTheme, menuHand, surfaces });
+    void syncRoomItemsToCloud(items, lightTheme, surfaces);
   },
   setMenuHand: (menuHand) => {
     set({ menuHand });
-    persistState({ items: get().items, lightTheme: get().lightTheme, menuHand });
+    const { items, lightTheme, surfaces } = get();
+    persistState({ items, lightTheme, menuHand, surfaces });
   },
 
   selectItem: (id) => {
@@ -348,14 +394,15 @@ export const useRoomStore = create<RoomState>((set, get) => ({
     set({ selectedId: id });
   },
 
-  pickCatalogItem: (type) => {
+  pickCatalogItem: (type, colorVariant) => {
     const { mode } = get();
     if (mode !== 'editar') return;
+    const def = CATALOG_BY_ID[type];
     set({
       activeCatalogId: type,
       selectedId: null,
       movingItemId: null,
-      ghost: { type, x: 0, z: 0, rotation: 0, valid: false, source: 'catalog' },
+      ghost: { type, x: 0, z: 0, rotation: 0, valid: false, source: 'catalog', colorVariant: colorVariant ?? def.defaultColor },
     });
   },
 
@@ -439,8 +486,8 @@ export const useRoomStore = create<RoomState>((set, get) => ({
           : item,
       );
       set({ items: nextItems, movingItemId: null, ghost: null, selectedId: movingItemId, activeCatalogId: null });
-      persistState({ items: nextItems, lightTheme, menuHand });
-      void syncRoomItemsToCloud(nextItems, lightTheme);
+      persistState({ items: nextItems, lightTheme, menuHand, surfaces: get().surfaces });
+      void syncRoomItemsToCloud(nextItems, lightTheme, get().surfaces);
       return;
     }
 
@@ -463,8 +510,8 @@ export const useRoomStore = create<RoomState>((set, get) => ({
         ghost: { ...ghost, valid: canPlace(nextItems, { ...ghost, type: activeCatalogId }) },
         selectedId: null,
       });
-      persistState({ items: nextItems, lightTheme, menuHand });
-      void syncRoomItemsToCloud(nextItems, lightTheme);
+      persistState({ items: nextItems, lightTheme, menuHand, surfaces: get().surfaces });
+      void syncRoomItemsToCloud(nextItems, lightTheme, get().surfaces);
     }
   },
 
@@ -507,8 +554,8 @@ export const useRoomStore = create<RoomState>((set, get) => ({
     }
     const nextItems = items.map((i) => (i.id === item.id ? candidate : i));
     set({ items: nextItems });
-    persistState({ items: nextItems, lightTheme, menuHand });
-    void syncRoomItemsToCloud(nextItems, lightTheme);
+    persistState({ items: nextItems, lightTheme, menuHand, surfaces: get().surfaces });
+    void syncRoomItemsToCloud(nextItems, lightTheme, get().surfaces);
   },
 
   removeSelected: () => {
@@ -516,8 +563,8 @@ export const useRoomStore = create<RoomState>((set, get) => ({
     if (!selectedId) return;
     const nextItems = items.filter((i) => i.id !== selectedId && i.parentId !== selectedId);
     set({ items: nextItems, selectedId: null, movingItemId: null, ghost: null });
-    persistState({ items: nextItems, lightTheme, menuHand });
-    void syncRoomItemsToCloud(nextItems, lightTheme);
+    persistState({ items: nextItems, lightTheme, menuHand, surfaces: get().surfaces });
+    void syncRoomItemsToCloud(nextItems, lightTheme, get().surfaces);
   },
 
   setSelectedColor: (variant) => {
@@ -525,8 +572,8 @@ export const useRoomStore = create<RoomState>((set, get) => ({
     if (!selectedId) return;
     const nextItems = items.map((i) => (i.id === selectedId ? { ...i, colorVariant: variant } : i));
     set({ items: nextItems });
-    persistState({ items: nextItems, lightTheme, menuHand });
-    void syncRoomItemsToCloud(nextItems, lightTheme);
+    persistState({ items: nextItems, lightTheme, menuHand, surfaces: get().surfaces });
+    void syncRoomItemsToCloud(nextItems, lightTheme, get().surfaces);
   },
 
   resetRoom: () => {
@@ -541,20 +588,20 @@ export const useRoomStore = create<RoomState>((set, get) => ({
       mode: 'habitacion',
       focusMode: 'none',
     });
-    persistState({ items: fresh, lightTheme: theme, menuHand: get().menuHand });
-    void syncRoomItemsToCloud(fresh, theme);
+    persistState({ items: fresh, lightTheme: theme, menuHand: get().menuHand, surfaces: get().surfaces });
+    void syncRoomItemsToCloud(fresh, theme, get().surfaces);
   },
 }));
 
 export function getThemeBackground(theme: LightTheme): string {
   switch (theme) {
     case 'tarde':
-      return '#EBCBAF';
+      return '#F2C6A8';
     case 'noche':
       return '#1E2740';
     case 'dia':
     default:
-      return '#E6DCCF';
+      return '#82DBD0';
   }
 }
 

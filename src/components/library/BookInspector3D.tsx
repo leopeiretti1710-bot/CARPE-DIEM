@@ -6,6 +6,7 @@ import { Camera, Check, ChevronLeft, ImagePlus, Pencil, Plus, Star, Trash2, User
 import { FACE_FIELDS, STATUS_LABELS, type BookFace, type BookStatus, type LibraryBook } from '../../data/library';
 import { useLibraryStore } from '../../store/useLibraryStore';
 import { getSupabase, resolveBookAssetUrl, supabaseConfigured } from '../../lib/supabase';
+import { makeTexture } from '../../lib/canvas';
 
 type Props = { book: LibraryBook; onClose: () => void; onScanFace: (face: BookFace) => void; };
 type Tab = 'caras' | 'notas' | 'fragmentos' | 'ajustes';
@@ -65,6 +66,33 @@ function BookRig({ book, activeFace, openAmount, onDoubleTap }: { book: LibraryB
 
   useEffect(() => () => { Object.values(textures).forEach((t) => t?.dispose()); }, []);
 
+  // Páginas reales generadas en canvas, con colorSpace/anisotropía correctos y limpieza al desmontar.
+  const pageTexture = useMemo(
+    () => makeTexture(512, 720, (ctx) => {
+      ctx.fillStyle = '#FBF4EA';
+      ctx.fillRect(0, 0, 512, 720);
+      ctx.fillStyle = '#6E5A4C';
+      ctx.font = 'bold 30px Georgia, serif';
+      ctx.textAlign = 'center';
+      ctx.fillText((book.title || 'Libro sin título').slice(0, 22), 256, 92);
+      ctx.font = '18px Georgia, serif';
+      ctx.fillStyle = '#8A766A';
+      ctx.fillText((book.author || 'Autor desconocido').slice(0, 26), 256, 126);
+      ctx.textAlign = 'left';
+      for (let i = 0; i < 15; i++) {
+        const y = 190 + i * 32;
+        ctx.fillStyle = i % 4 === 0 ? '#D8C7B4' : '#E4D7C8';
+        ctx.fillRect(72, y, i % 5 === 0 ? 320 : 368, i % 3 === 0 ? 3 : 2);
+      }
+      ctx.fillStyle = '#9A8576';
+      ctx.font = 'italic 16px Georgia, serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('— ' + String(book.current_page || 1) + ' —', 256, 686);
+    }),
+    [book.title, book.author, book.current_page],
+  );
+  useEffect(() => () => pageTexture.dispose(), [pageTexture]);
+
   useFrame((_, delta) => {
     if (group.current) {
       current.current.slerp(targetQuat.current, 1 - Math.exp(-delta * 5));
@@ -99,7 +127,7 @@ function BookRig({ book, activeFace, openAmount, onDoubleTap }: { book: LibraryB
       </group>
       <mesh position={[W * 0.02, 0, -coverD * 0.1]} castShadow receiveShadow>
         <boxGeometry args={[pageW, pageH, pageD]} />
-        <meshStandardMaterial color="#F5EBDD" roughness={0.95} />
+        <meshStandardMaterial color="#FFFFFF" map={pageTexture} roughness={0.95} />
       </mesh>
       <mesh position={[W / 2 - 0.03, 0, 0]} castShadow>
         <boxGeometry args={[0.01, pageH, pageD]} />
@@ -126,7 +154,7 @@ function BookRig({ book, activeFace, openAmount, onDoubleTap }: { book: LibraryB
           </mesh>
           <mesh position={[0.01, 0, -coverD / 2 - 0.008]} receiveShadow>
             <boxGeometry args={[pageW - 0.02, pageH - 0.02, 0.01]} />
-            <meshStandardMaterial color="#FBF4EA" roughness={0.96} />
+            <meshStandardMaterial color="#FFFFFF" map={pageTexture} roughness={0.96} />
           </mesh>
         </group>
       </group>
@@ -135,11 +163,11 @@ function BookRig({ book, activeFace, openAmount, onDoubleTap }: { book: LibraryB
         <group position={[0.02, 0, 0.02]}>
           <mesh position={[-pageW / 4, 0, 0.01]} rotation={[0, -0.06 * openAmount, 0]}>
             <boxGeometry args={[pageW / 2 - 0.02, pageH - 0.04, 0.008]} />
-            <meshStandardMaterial color="#FBF5EC" roughness={0.96} />
+            <meshStandardMaterial color="#FFFFFF" map={pageTexture} roughness={0.96} />
           </mesh>
           <mesh position={[pageW / 4, 0, 0.02]} rotation={[0, 0.06 * openAmount, 0]}>
             <boxGeometry args={[pageW / 2 - 0.02, pageH - 0.04, 0.008]} />
-            <meshStandardMaterial color="#FFF9F1" roughness={0.96} />
+            <meshStandardMaterial color="#FFFFFF" map={pageTexture} roughness={0.96} />
           </mesh>
         </group>
       )}
@@ -257,8 +285,6 @@ export function BookInspector3D({ book, onClose, onScanFace }: Props) {
     <div className="fixed inset-0 z-[80] flex flex-col bg-[#2A201B]" style={{ paddingTop: 'env(safe-area-inset-top)', paddingBottom: 'env(safe-area-inset-bottom)' }}>
       <div className="relative min-h-0 flex-[1_1_58%]" style={{ background: 'radial-gradient(ellipse at 50% 35%, #6A5448 0%, #3A2D27 45%, #241C18 100%)' }}>
         <div className="absolute inset-0" style={{ background: 'linear-gradient(180deg, rgba(255,245,232,0.06), rgba(0,0,0,0.0) 35%, rgba(0,0,0,0.22))' }} />
-        <div className="pointer-events-none absolute inset-x-[8%] bottom-[10%] top-[18%] rounded-[28px] border border-white/5 bg-white/[0.03]" />
-
         <div className="absolute left-4 top-4 z-10 flex items-center gap-2">
           <button type="button" onClick={onClose} className="flex h-11 w-11 items-center justify-center rounded-full bg-black/25 text-white backdrop-blur" aria-label="Cerrar inspector" title="Cerrar">
             <ChevronLeft size={22} />
@@ -319,14 +345,14 @@ export function BookInspector3D({ book, onClose, onScanFace }: Props) {
         <div className="min-h-0 flex-1 overflow-auto px-4 py-3">
           {tab === 'caras' && (
             <div>
-              <div className="grid grid-cols-6 gap-2">
+              <div className="grid grid-cols-6 gap-1.5">
                 {FACE_ORDER.map((face) => {
                   const url = faceUrls[book.id + ':' + face];
                   const active = activeFace === face;
                   return (
-                    <button key={face} type="button" data-book-face-target={face} onClick={() => { setActiveFace(face); window.dispatchEvent(new CustomEvent('book-face-target', { detail: { face } })); }} className={`relative flex min-h-[76px] flex-col items-center justify-center rounded-xl border p-1 ${active ? 'border-[#C96D52] bg-[#FFF8F3]' : 'border-[#E6D8CA] bg-white'}`}>
-                      <div className="flex h-10 w-full items-center justify-center overflow-hidden rounded-lg bg-[#F3EADF]">
-                        {url && !imgErrors[face] ? <img src={url} alt={FACE_SHORT[face]} className="h-full w-full object-cover" onError={() => setImgErrors((p) => ({ ...p, [face]: true }))} /> : <span className="text-[10px] text-[#8A766A]">{FACE_SHORT[face].slice(0, 1)}</span>}
+                    <button key={face} type="button" data-book-face-target={face} onClick={() => { setActiveFace(face); window.dispatchEvent(new CustomEvent('book-face-target', { detail: { face } })); }} className={`relative flex min-h-[70px] flex-col items-center justify-center rounded-xl border p-1 ${active ? 'border-[#C96D52] bg-[#FFF8F3]' : 'border-[#E6D8CA] bg-white'}`}>
+                      <div className="flex h-10 w-full items-center justify-center overflow-hidden rounded-lg" style={{ backgroundColor: FALLBACK[face] }}>
+                        {url && !imgErrors[face] ? <img src={url} alt={FACE_SHORT[face]} className="h-full w-full object-contain" onError={() => setImgErrors((p) => ({ ...p, [face]: true }))} /> : <span className="text-[9px] font-bold text-white/90">{FACE_SHORT[face]}</span>}
                       </div>
                       <span className="mt-1 text-[9px] font-semibold leading-tight text-[#5A433A]">{FACE_SHORT[face]}</span>
                       {url && <span className="absolute right-1 top-1 flex h-4 w-4 items-center justify-center rounded-full bg-emerald-500 text-white"><Check size={10} /></span>}
@@ -335,7 +361,7 @@ export function BookInspector3D({ book, onClose, onScanFace }: Props) {
                 })}
               </div>
 
-              <div className="mt-3 flex flex-wrap gap-2">
+              <div className="sticky bottom-0 -mx-1 mt-2 flex flex-wrap gap-2 rounded-xl bg-[#FAF4EC]/95 px-1 py-2 backdrop-blur">
                 <button type="button" onClick={() => onScanFace(activeFace)} className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[#C96D52] px-4 text-sm font-semibold text-white"><Camera size={16} /> Escanear</button>
                 <label className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-xl border border-[#DFCDBD] bg-white px-4 text-sm font-semibold text-[#5A433A]">
                   <ImagePlus size={16} /> Galería

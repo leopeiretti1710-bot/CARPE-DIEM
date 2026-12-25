@@ -63,9 +63,16 @@ export function Mp3ClickWheel({
 
   useEffect(() => { setPulse((p) => p + 1); }, [active?.id]);
 
+  // keep active index always valid (safe positive modulo) when items change
+  useEffect(() => {
+    if (items.length === 0) return;
+    const safe = ((activeIndex % items.length) + items.length) % items.length;
+    if (safe !== activeIndex) onActiveIndexChange(safe);
+  }, [items.length, activeIndex, onActiveIndexChange]);
+
   const step = (dir: 1 | -1) => {
     if (count === 0) return;
-    onActiveIndexChange(normalizeIndex(safeIndex + dir, count));
+    onActiveIndexChange((((safeIndex + dir) % count) + count) % count);
     try { (navigator as any)?.vibrate?.(6); } catch { /* noop */ }
   };
 
@@ -164,27 +171,29 @@ export function Mp3ClickWheel({
   return (
     <div className="pointer-events-none absolute z-40" style={{ bottom: 'calc(16px + env(safe-area-inset-bottom))', ...sidePos }}>
       <div className="pointer-events-auto flex flex-col gap-2" style={{ alignItems: side === 'left' ? 'flex-start' : 'flex-end' }}>
-        {/* display pill */}
-        <div className="flex items-center gap-2 rounded-full border px-3 py-2 shadow-lg backdrop-blur" style={{ maxWidth: 220, backgroundColor: 'rgba(250,244,236,0.97)', borderColor: '#E6D8C8' }}>
-          <button
-            type="button"
-            onClick={() => { if (canGoBack) onBack(); else onClose(); }}
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full"
-            style={{ backgroundColor: '#EFE5D8', color: '#5A433A' }}
-            aria-label={canGoBack ? 'Volver' : 'Cerrar'}
-            title={canGoBack ? 'Volver' : 'Cerrar'}
-          >
-            {canGoBack ? <ChevronLeft size={16} /> : <X size={16} />}
-          </button>
-          <div className="min-w-0">
-            <p className="truncate text-[13px] font-semibold leading-tight" style={{ color: '#3B2F2A' }}>
-              {active?.label ?? title}
-            </p>
-            <p className="text-[10px] leading-tight" style={{ color: '#8A7568' }}>
-              {title} · {count > 0 ? (safeIndex + 1) + '/' + count : '0/0'}
-            </p>
+        {/* En foco mostramos solo la rueda; el badge compacto aparece en el menú normal. */}
+        {!forceOpen && (
+          <div className="flex items-center gap-2 rounded-full border px-3 py-2 shadow-lg backdrop-blur" style={{ maxWidth: 'min(220px, calc(100vw - 24px))', backgroundColor: 'rgba(250,244,236,0.97)', borderColor: '#E6D8C8' }}>
+            <button
+              type="button"
+              onClick={() => { if (canGoBack) onBack(); else onClose(); }}
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full"
+              style={{ backgroundColor: '#EFE5D8', color: '#5A433A' }}
+              aria-label={canGoBack ? 'Volver' : 'Cerrar'}
+              title={canGoBack ? 'Volver' : 'Cerrar'}
+            >
+              {canGoBack ? <ChevronLeft size={16} /> : <X size={16} />}
+            </button>
+            <div className="min-w-0">
+              <p className="truncate text-[12px] font-semibold leading-tight" style={{ color: '#3B2F2A' }}>
+                {active?.label ?? title}
+              </p>
+              <p className="text-[9px] leading-tight" style={{ color: '#8A7568' }}>
+                {title} · {count > 0 ? (safeIndex + 1) + '/' + count : '0/0'}
+              </p>
+            </div>
           </div>
-        </div>
+        )}
 
         {/* wheel */}
         <div

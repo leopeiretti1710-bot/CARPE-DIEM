@@ -52,7 +52,7 @@ const V = {
 };
 
 const m = (id: string) => `/models/furniture/${id}.glb`;
-const t = (id: string) => `/thumbs/furniture/${id}_SE.png`;
+const t = (id: string) => `/thumbs/furniture/${id}.webp`;
 
 export const CATALOG: CatalogItem[] = [
   { id: 'biblioteca', nombre: 'Biblioteca 3D', categoria: 'funcionales', capa: 'floor', ancho: 4, profundidad: 1, descripcion: 'Tus libros escaneados con 6 caras reales.', interactive: 'library', colorVariants: V.warm, defaultColor: 'natural' },

@@ -347,7 +347,7 @@ export function BookFaceScanner({ face, onClose, onCapture, onCaptureAndIdentify
   const previewH = 132;
 
   return (
-    <div className="fixed inset-0 z-[95] bg-black/90 text-white" style={{ paddingTop: 'env(safe-area-inset-top)', paddingBottom: 'env(safe-area-inset-bottom)' }}>
+    <div className="fixed inset-0 z-[95] bg-[#0f0c0a] text-white" style={{ paddingTop: 'env(safe-area-inset-top)', paddingBottom: 'env(safe-area-inset-bottom)' }}>
       <div className="mx-auto flex h-[100dvh] w-full max-w-3xl flex-col px-4 pb-4 pt-3">
         <div className="mb-3 flex items-center justify-between gap-3">
           <button type="button" onClick={onClose} className="flex h-11 w-11 items-center justify-center rounded-full bg-white/10" aria-label="Cerrar">

@@ -4,16 +4,13 @@ import {
   CalendarDays,
   ChevronLeft,
   ChevronRight,
-  LampFloor,
   Package,
   Paintbrush,
   Palette,
-  PanelLeft,
   Pencil,
   RotateCcw,
   RotateCw,
   ShoppingBag,
-  Sofa,
   SunMoon,
   Trash2,
   Move,
@@ -33,9 +30,11 @@ type Props = {
   onOpenCalendar: () => void;
   onOpenAccount: () => void;
   onOpenShop: () => void;
+  onOpenSurfaces: () => void;
+  hidden?: boolean;
 };
 
-type RootId = 'tienda' | 'editar' | 'luz' | 'biblioteca' | 'calendario' | 'cuenta';
+type RootId = 'tienda' | 'editar' | 'biblioteca' | 'calendario' | 'cuenta';
 type MenuItem = {
   id: string;
   label: string;
@@ -61,9 +60,12 @@ function shortestDelta(from: number, to: number) {
   return d;
 }
 
-export function RadialWheelMenu({ onOpenLibrary, onOpenCalendar, onOpenAccount, onOpenShop }: Props) {
+export function RadialWheelMenu({ onOpenLibrary, onOpenCalendar, onOpenAccount, onOpenShop, onOpenSurfaces, hidden = false }: Props) {
   const [open, setOpen] = useState(false);
-  const [isMobile, setIsMobile] = useState(false);
+  // Sincronizamos el primer render en cliente para no mostrar el radial de escritorio en móvil.
+  const [isMobile, setIsMobile] = useState(() =>
+    typeof window !== 'undefined' && !!window.matchMedia && window.matchMedia('(max-width: 767px)').matches,
+  );
   const [mobileIndex, setMobileIndex] = useState(0);
 
   useEffect(() => {
@@ -108,7 +110,6 @@ export function RadialWheelMenu({ onOpenLibrary, onOpenCalendar, onOpenAccount, 
   const rootItems: MenuItem[] = useMemo(() => ([
     { id: 'tienda', label: 'Tienda', icon: ShoppingBag, kind: 'root' },
     { id: 'editar', label: 'Editar', icon: Pencil, kind: 'root' },
-    { id: 'luz', label: 'Luz', icon: SunMoon, kind: 'root' },
     { id: 'biblioteca', label: 'Biblioteca', icon: BookOpen, kind: 'root' },
     { id: 'calendario', label: 'Calendario', icon: CalendarDays, kind: 'root' },
     { id: 'cuenta', label: 'Cuenta', icon: UserRound, kind: 'root' },
@@ -171,12 +172,9 @@ export function RadialWheelMenu({ onOpenLibrary, onOpenCalendar, onOpenAccount, 
       }
       return [
         { id: 'shop', label: 'Tienda', icon: ShoppingBag, kind: 'action' },
-        { id: 'cat-funcionales', label: 'Funcionales', icon: BookOpen, kind: 'subcategory' },
-        { id: 'cat-mobiliario', label: 'Mobiliario', icon: Sofa, kind: 'subcategory' },
-        { id: 'cat-escritorio', label: 'Escritorio', icon: Package, kind: 'subcategory' },
-        { id: 'cat-pared', label: 'Pared', icon: PanelLeft, kind: 'subcategory' },
-        { id: 'cat-decoracion', label: 'Decoración', icon: LampFloor, kind: 'subcategory' },
         { id: 'reset', label: 'Reiniciar', icon: RotateCcw, kind: 'action' },
+        { id: 'luz', label: 'Luz', icon: SunMoon, kind: 'action' },
+        { id: 'superficies', label: 'Pared y piso', icon: Paintbrush, kind: 'action' },
       ];
     }
     if (level === 'category' && activeCategory) {
@@ -217,11 +215,11 @@ export function RadialWheelMenu({ onOpenLibrary, onOpenCalendar, onOpenAccount, 
     'Menú';
 
   function closeAll() { setOpen(false); setLevel('root'); setActiveCategory(null); setRotation(0); }
+  function closeToEdit() { setOpen(false); setLevel('edit'); setActiveCategory(null); setRotation(0); }
   function goBack() {
     if (focusMode !== 'none') { setFocusMode('none'); return; }
-    if (level === 'color') { setLevel('edit'); return; }
-    if (level === 'category') { setLevel('edit'); setActiveCategory(null); return; }
-    if (level === 'edit' || level === 'theme' || level === 'account') { setLevel('root'); setActiveCategory(null); return; }
+    if (level === 'color' || level === 'theme' || level === 'category') { setLevel('edit'); setActiveCategory(null); return; }
+    if (level === 'edit' || level === 'account') { setLevel('root'); setActiveCategory(null); return; }
     closeAll();
   }
 
@@ -230,7 +228,6 @@ export function RadialWheelMenu({ onOpenLibrary, onOpenCalendar, onOpenAccount, 
     if (id === 'cuenta') { setLevel('account'); return; }
     if (id === 'biblioteca') { onOpenLibrary(); closeAll(); return; }
     if (id === 'calendario') { onOpenCalendar(); closeAll(); return; }
-    if (id === 'luz') { setLevel('theme'); return; }
     if (id === 'editar') { setMode('editar'); setLevel('edit'); return; }
   }
 
@@ -257,7 +254,9 @@ export function RadialWheelMenu({ onOpenLibrary, onOpenCalendar, onOpenAccount, 
       return;
     }
     if (item.kind === 'action') {
-      if (item.id === 'shop') { onOpenShop(); closeAll(); return; }
+      if (item.id === 'shop') { onOpenShop(); closeToEdit(); return; }
+      if (item.id === 'superficies') { onOpenSurfaces(); closeToEdit(); return; }
+      if (item.id === 'luz') { setLevel('theme'); return; }
       if (item.id === 'account-open') { onOpenAccount(); closeAll(); return; }
       if (item.id === 'move') { startMoveSelected(); closeAll(); return; }
       if (item.id === 'rotate') { rotateSelected(); return; }
@@ -352,8 +351,11 @@ export function RadialWheelMenu({ onOpenLibrary, onOpenCalendar, onOpenAccount, 
   const mobileItems = currentItems;
   const mobileActive = Math.min(mobileIndex, Math.max(0, mobileItems.length - 1));
 
+  // Mientras la Tienda esté abierta no dejamos ni sombras ni flechas del dial en el DOM.
+  if (hidden) return null;
+
   return (
-    <>
+    <div className="opacity-100 transition-opacity duration-200">
       {isMobile ? (
         !ghost && (
           <Mp3ClickWheel
@@ -363,7 +365,7 @@ export function RadialWheelMenu({ onOpenLibrary, onOpenCalendar, onOpenAccount, 
             open={open}
             forceOpen={forceOpen}
             canGoBack={focusMode !== 'none' || level !== 'root'}
-            onOpen={() => { setOpen(true); setLevel('root'); setActiveCategory(null); }}
+            onOpen={() => setOpen(true)}
             onClose={closeAll}
             onBack={goBack}
             onSelect={(item) => onPick(item as MenuItem)}
@@ -375,27 +377,32 @@ export function RadialWheelMenu({ onOpenLibrary, onOpenCalendar, onOpenAccount, 
       <div className={`pointer-events-none absolute bottom-3 z-40 sm:bottom-5 ${sideClass}`} style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}>
         {showDial && (
           <div className="pointer-events-auto mb-3 flex flex-col items-end gap-2">
-            <div className="max-w-[220px] rounded-full bg-white/95 px-4 py-2 shadow-lg backdrop-blur">
-              <p className="truncate text-center text-sm font-semibold" style={{ color: '#3B2F2A' }}>{title}</p>
-            </div>
+            {title !== 'Menú' && (
+              <div
+                className="max-w-[220px] rounded-full px-4 py-2 shadow-lg backdrop-blur"
+                style={{ backgroundColor: '#FAF4EC', border: '1px solid #D9CBB8' }}
+              >
+                <p className="truncate text-center text-sm font-semibold" style={{ color: '#3B2F2A' }}>{title}</p>
+              </div>
+            )}
 
             <div
               className="relative rounded-full shadow-2xl backdrop-blur"
-              style={{ width: size, height: size, backgroundColor: 'rgba(255,249,244,0.94)', touchAction: 'none' }}
+              style={{ width: size, height: size, backgroundColor: 'rgba(250,244,236,0.97)', border: '1px solid #D9CBB8', boxShadow: '0 18px 40px rgba(203,187,166,0.28)', touchAction: 'none' }}
               onPointerDown={onRingPointerDown}
               onPointerMove={onRingPointerMove}
               onPointerUp={onRingPointerUp}
               onPointerCancel={onRingPointerUp}
             >
-              <div className="absolute rounded-full border" style={{ inset: 24, borderColor: '#E7D7CC' }} />
-              <div className="absolute rounded-full border" style={{ inset: 62, borderColor: '#EFE5DA' }} />
+              <div className="absolute rounded-full border" style={{ inset: 24, borderColor: '#E3D6C7' }} />
+              <div className="absolute rounded-full border" style={{ inset: 62, borderColor: '#EDE3D6' }} />
 
               <button
                 type="button"
                 onPointerDown={(e) => e.stopPropagation()}
                 onClick={() => { if (focusMode !== 'none') { setFocusMode('none'); return; } if (level === 'root') { closeAll(); } else { goBack(); } }}
                 className="absolute left-1/2 top-1/2 flex -translate-x-1/2 -translate-y-1/2 flex-col items-center justify-center rounded-full bg-white shadow-inner"
-                style={{ width: 78, height: 78, color: '#3B2F2A' }}
+                style={{ width: 78, height: 78, color: '#3B2F2A', backgroundColor: '#FFF7EF', border: '1px solid #DCCEBE' }}
                 aria-label={centerLabel}
                 title={centerLabel}
               >
@@ -415,7 +422,7 @@ export function RadialWheelMenu({ onOpenLibrary, onOpenCalendar, onOpenAccount, 
                     onPointerDown={(e) => e.stopPropagation()}
                     onClick={() => onPick(item)}
                     className="absolute flex -translate-x-1/2 -translate-y-1/2 flex-col items-center justify-center rounded-2xl bg-white/96 shadow-md transition-transform active:scale-[0.98]"
-                    style={{ left: center + x, top: center + y, width: itemSize, height: itemSize, color: '#3B2F2A' }}
+                    style={{ left: center + x, top: center + y, width: itemSize, height: itemSize, color: '#3B2F2A', backgroundColor: '#FFF9F2', border: '1px solid #E6D8C8' }}
                     aria-label={item.label}
                     title={item.label}
                   >
@@ -442,9 +449,9 @@ export function RadialWheelMenu({ onOpenLibrary, onOpenCalendar, onOpenAccount, 
         {!forceOpen && !ghost && !showDial && (
           <button
             type="button"
-            onClick={() => { setOpen(true); setLevel('root'); setActiveCategory(null); }}
-            className="pointer-events-auto ml-auto flex h-[58px] w-[58px] items-center justify-center rounded-full shadow-xl ring-4 ring-white/70"
-            style={{ backgroundColor: '#F3DFF2', color: '#6A4E63' }}
+            onClick={() => setOpen(true)}
+            className="pointer-events-auto ml-auto flex h-[58px] w-[58px] items-center justify-center rounded-full shadow-xl ring-4 ring-[#FAF4EC]/80"
+            style={{ backgroundColor: '#FAF4EC', border: '1px solid #D9CBB8', color: '#C96D52', boxShadow: '0 10px 24px rgba(203,187,166,0.45)' }}
             aria-label="Abrir menú"
             title="Abrir menú"
           >
@@ -453,9 +460,9 @@ export function RadialWheelMenu({ onOpenLibrary, onOpenCalendar, onOpenAccount, 
         )}
 
         {mode === 'editar' && !open && !forceOpen && !ghost && (
-          <div className="pointer-events-auto mt-2 rounded-2xl bg-white/92 px-3 py-2 shadow backdrop-blur" style={{ color: '#5A4A56' }}>
-            <p className="text-[11px] font-medium" style={{ color: '#4F7F6B' }}>Edición activa</p>
-            <button type="button" onClick={() => { cancelPlacement(); setMode('habitacion'); }} className="mt-1 min-h-[36px] rounded-lg px-2 text-[11px] underline" style={{ color: '#6A5A66' }}>
+          <div className="pointer-events-auto mt-2 rounded-2xl bg-[#FAF4EC]/95 px-3 py-2 shadow-lg backdrop-blur" style={{ border: '1px solid #D9CBB8', color: '#3B2F2A' }}>
+            <p className="text-[11px] font-medium" style={{ color: '#C96D52' }}>Edición activa</p>
+            <button type="button" onClick={() => { cancelPlacement(); setMode('habitacion'); }} className="mt-1 min-h-[36px] rounded-lg px-2 text-[11px] underline" style={{ color: '#6F5A50' }}>
               Salir de edición
             </button>
           </div>
@@ -495,6 +502,6 @@ export function RadialWheelMenu({ onOpenLibrary, onOpenCalendar, onOpenAccount, 
           </div>
         </div>
       )}
-    </>
+    </div>
   );
 }

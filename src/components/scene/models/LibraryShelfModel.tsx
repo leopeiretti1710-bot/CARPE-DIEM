@@ -8,8 +8,9 @@ import { useRoomStore } from '../../../store/useRoomStore';
 import { DEMO_BOOKS, FACE_FIELDS, type BookFace, type LibraryBook } from '../../../data/library';
 import { makeTexture, roundedRect } from '../../../lib/canvas';
 import { useReducedMotion } from '../../../lib/motion';
+import { tintColor } from '../../../lib/variantColor';
 
-type Props = { ghost?: boolean; valid?: boolean };
+type Props = { ghost?: boolean; valid?: boolean; colorVariant?: string };
 
 type Palette = { main: string; dark: string; accent: string; text: string };
 
@@ -22,7 +23,9 @@ const PALETTES: Palette[] = [
   { main: '#D98F6A', dark: '#A96A4A', accent: '#F9E6D7', text: '#FFF8F1' },
 ];
 
-const SHELF_CENTERS_Y = [0.42, 1.02];
+// Caras superiores de los tableros (0.32 y 0.92 + 0.03 de espesor).
+const SHELF_SURFACES_Y = [0.35, 0.95];
+const BOOK_REST_GAP = 0.04;
 const SHELF_WIDTH = 1.62;
 const BOOK_H = 0.56;
 const BOOK_D = 0.3;
@@ -55,11 +58,11 @@ function getFaceUrl(faceUrls: Record<string, string>, bookId: string, face: Book
 function bookLayout(book: LibraryBook, displayIndex: number) {
   const slot = slotFromPosition(book.shelf_position);
   const [w, h] = sizeFor(book);
-  return { slot, x: SHELF_START_X + slot.index * SLOT_W, y: SHELF_CENTERS_Y[slot.shelf] + h / 2 + 0.01, z: 0.05, w, h, displayIndex };
+  return { slot, x: SHELF_START_X + slot.index * SLOT_W, y: SHELF_SURFACES_Y[slot.shelf] + h / 2 + BOOK_REST_GAP, z: 0.05, w, h, displayIndex };
 }
 
 function slotPosition(shelf: number, index: number) {
-  return { x: SHELF_START_X + index * SLOT_W, y: SHELF_CENTERS_Y[shelf] + BOOK_H / 2 + 0.01, z: 0.05 };
+  return { x: SHELF_START_X + index * SLOT_W, y: SHELF_SURFACES_Y[shelf] + BOOK_H / 2 + BOOK_REST_GAP, z: 0.05 };
 }
 
 function useFaceTextures(book: LibraryBook) {
@@ -276,17 +279,21 @@ function BookMesh({
   );
 }
 
-function ShelfFrame({ ghost, valid }: { ghost?: boolean; valid?: boolean }) {
-  const wood = ghost ? (valid ? '#D8F2D8' : '#F2CFCF') : '#C79F80';
-  const woodDark = ghost ? (valid ? '#C5E6C5' : '#E6BDBD') : '#A97858';
-  const inner = ghost ? (valid ? '#E9F7E9' : '#F8E7E7') : '#DDB893';
+function ShelfFrame({ ghost, valid, colorVariant }: { ghost?: boolean; valid?: boolean; colorVariant?: string }) {
+  const wood = ghost ? (valid ? '#D8F2D8' : '#F2CFCF') : tintColor('#C79F80', colorVariant);
+  const woodDark = ghost ? (valid ? '#C5E6C5' : '#E6BDBD') : tintColor('#A97858', colorVariant);
+  const inner = ghost ? (valid ? '#E9F7E9' : '#F8E7E7') : tintColor('#DDB893', colorVariant, 0.32);
   return (
     <group>
       <RoundedBox args={[1.86, 0.06, 0.52]} radius={0.02} smoothness={4} position={[0, 1.68, 0]} castShadow receiveShadow>
         <meshStandardMaterial color={wood} roughness={0.72} metalness={0.04} />
       </RoundedBox>
-      <RoundedBox args={[1.78, 1.6, 0.08]} radius={0.02} smoothness={4} position={[0, 0.86, -0.19]} receiveShadow>
+      {/* Respaldo grueso y enrasado contra la pared: evita el efecto de biblioteca flotando. */}
+      <RoundedBox args={[1.8, 1.62, 0.16]} radius={0.02} smoothness={4} position={[0, 0.86, -0.24]} receiveShadow>
         <meshStandardMaterial color={inner} roughness={0.84} />
+      </RoundedBox>
+      <RoundedBox args={[1.86, 0.06, 0.16]} radius={0.02} smoothness={4} position={[0, 1.68, -0.24]} castShadow receiveShadow>
+        <meshStandardMaterial color={woodDark} roughness={0.78} />
       </RoundedBox>
       <RoundedBox args={[0.1, 1.72, 0.48]} radius={0.02} smoothness={4} position={[-0.88, 0.86, 0]} castShadow receiveShadow>
         <meshStandardMaterial color={woodDark} roughness={0.74} />
@@ -312,13 +319,14 @@ function ShelfFrame({ ghost, valid }: { ghost?: boolean; valid?: boolean }) {
   );
 }
 
-export function LibraryShelfModel({ ghost = false, valid = true }: Props) {
+export function LibraryShelfModel({ ghost = false, valid = true, colorVariant }: Props) {
   const books = useLibraryStore((s) => s.books);
   const moveBookToSlot = useLibraryStore((s) => s.moveBookToSlot);
   const focusMode = useRoomStore((s) => s.focusMode);
   const camera = useThree((s) => s.camera);
   const raycaster = useThree((s) => s.raycaster);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
+  const [hoveredSlot, setHoveredSlot] = useState<string | null>(null);
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [dragOffset, setDragOffset] = useState<[number, number, number] | null>(null);
   const [targetSlot, setTargetSlot] = useState<{ shelf: number; index: number } | null>(null);
@@ -342,7 +350,7 @@ export function LibraryShelfModel({ ghost = false, valid = true }: Props) {
 
 
   useEffect(() => {
-    if (focusMode !== 'biblioteca') { setHoveredId(null); setActiveSlotMenu(null); }
+    if (focusMode !== 'biblioteca') { setHoveredId(null); setHoveredSlot(null); setActiveSlotMenu(null); }
   }, [focusMode]);
 
 
@@ -413,27 +421,29 @@ export function LibraryShelfModel({ ghost = false, valid = true }: Props) {
   };
 
   const createInSlot = async (shelf: number, index: number, scan: boolean) => {
-    const book = await useLibraryStore.getState().createBook({ shelf, index });
     setActiveSlotMenu(null);
     if (scan) {
-      window.dispatchEvent(new CustomEvent('open-book-scanner', { detail: { bookId: book.id, face: 'spine' } }));
-    } else {
-      window.dispatchEvent(new CustomEvent('open-book', { detail: { bookId: book.id } }));
+      // No creamos el libro hasta confirmar una captura válida.
+      window.dispatchEvent(new CustomEvent('open-book-scanner', { detail: { slot: { shelf, index }, face: 'spine' } }));
+      return;
     }
+    const book = await useLibraryStore.getState().createBook({ shelf, index });
+    window.dispatchEvent(new CustomEvent('open-book', { detail: { bookId: book.id } }));
   };
 
   return (
     <group
       ref={groupRef}
+      position={[0, 0, -0.04]}
       onPointerMove={handlePointerMove}
       onPointerUp={() => { if (draggingId) void finishDrag(false); }}
       onPointerLeave={() => { if (draggingId) void finishDrag(true); }}
     >
-      <ShelfFrame ghost={ghost} valid={valid} />
+      <ShelfFrame ghost={ghost} valid={valid} colorVariant={colorVariant} />
 
       {/* target slot highlight */}
       {draggingId && targetSlot && (
-        <mesh position={[SHELF_START_X + targetSlot.index * SLOT_W, SHELF_CENTERS_Y[targetSlot.shelf] + BOOK_H / 2 + 0.01, 0.07]} raycast={noRaycast}>
+        <mesh position={[SHELF_START_X + targetSlot.index * SLOT_W, SHELF_SURFACES_Y[targetSlot.shelf] + BOOK_H / 2 + BOOK_REST_GAP, 0.07]} raycast={noRaycast}>
           <boxGeometry args={[SLOT_W - 0.04, BOOK_H + 0.06, BOOK_D + 0.02]} />
           <meshBasicMaterial color={occupied.has(positionFromSlot(targetSlot.shelf, targetSlot.index)) ? '#FFD9A8' : '#AEE9D8'} transparent opacity={0.28} depthWrite={false} />
         </mesh>
@@ -445,28 +455,35 @@ export function LibraryShelfModel({ ghost = false, valid = true }: Props) {
           const pos = positionFromSlot(shelf, index);
           if (occupied.has(pos)) return null;
           const p = slotPosition(shelf, index);
+          const slotKey = `${shelf}-${index}`;
           const isMenu = activeSlotMenu?.shelf === shelf && activeSlotMenu.index === index;
+          const showPlus = isMenu || hoveredSlot === slotKey;
           return (
             <group key={`slot-${shelf}-${index}`} position={[p.x, p.y, p.z]}>
               <mesh
-                onPointerOver={(e) => { e.stopPropagation(); }}
+                onPointerOver={(e) => { e.stopPropagation(); setHoveredSlot(slotKey); }}
+                onPointerOut={() => setHoveredSlot((prev) => (prev === slotKey ? null : prev))}
                 onClick={(e) => { e.stopPropagation(); openSlotAction(shelf, index); }}
               >
                 <boxGeometry args={[SLOT_W - 0.06, BOOK_H - 0.04, BOOK_D - 0.04]} />
                 <meshBasicMaterial color="#FFFFFF" transparent opacity={isMenu ? 0.12 : 0.04} depthWrite={false} />
               </mesh>
-              <mesh raycast={noRaycast} position={[0, -0.02, 0.16]}>
-                <planeGeometry args={[0.09, 0.09]} />
-                <meshBasicMaterial color="#9A7C67" transparent opacity={0.55} depthWrite={false} />
-              </mesh>
-              <mesh raycast={noRaycast} position={[0, -0.02, 0.165]}>
-                <boxGeometry args={[0.045, 0.008, 0.001]} />
-                <meshBasicMaterial color="#8A6A58" transparent opacity={0.85} />
-              </mesh>
-              <mesh raycast={noRaycast} position={[0, -0.02, 0.165]}>
-                <boxGeometry args={[0.008, 0.045, 0.001]} />
-                <meshBasicMaterial color="#8A6A58" transparent opacity={0.85} />
-              </mesh>
+              {showPlus && (
+                <>
+                  <mesh raycast={noRaycast} position={[0, -0.02, 0.16]}>
+                    <planeGeometry args={[0.09, 0.09]} />
+                    <meshBasicMaterial color="#9A7C67" transparent opacity={0.55} depthWrite={false} />
+                  </mesh>
+                  <mesh raycast={noRaycast} position={[0, -0.02, 0.165]}>
+                    <boxGeometry args={[0.045, 0.008, 0.001]} />
+                    <meshBasicMaterial color="#8A6A58" transparent opacity={0.85} />
+                  </mesh>
+                  <mesh raycast={noRaycast} position={[0, -0.02, 0.165]}>
+                    <boxGeometry args={[0.008, 0.045, 0.001]} />
+                    <meshBasicMaterial color="#8A6A58" transparent opacity={0.85} />
+                  </mesh>
+                </>
+              )}
 
               {isMenu && (
                 <group position={[0, 0.22, 0.24]}>
@@ -504,7 +521,7 @@ export function LibraryShelfModel({ ghost = false, valid = true }: Props) {
 
       {/* simple legend while focused */}
       {!ghost && focusMode === 'biblioteca' && activeSlotMenu && (
-        <group position={[SHELF_START_X + activeSlotMenu.index * SLOT_W, SHELF_CENTERS_Y[activeSlotMenu.shelf] + 0.45, 0.28]} raycast={noRaycast}>
+        <group position={[SHELF_START_X + activeSlotMenu.index * SLOT_W, SHELF_SURFACES_Y[activeSlotMenu.shelf] + 0.45, 0.28]} raycast={noRaycast}>
           {/* visual only; actual hit areas are meshes above */}
         </group>
       )}

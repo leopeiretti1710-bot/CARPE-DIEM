@@ -1,8 +1,8 @@
-import { LogIn, UserPlus, X } from 'lucide-react';
+import { BookOpen, LogIn, UserPlus, X } from 'lucide-react';
 import { useAuthStore } from '../../store/useAuthStore';
 import { supabaseConfigured } from '../../lib/supabase';
 
-export function AuthPanel({ onClose }: { onClose: () => void }) {
+export function AuthPanel({ onClose, onOpenTutorial }: { onClose: () => void; onOpenTutorial?: () => void }) {
   const email = useAuthStore((s) => s.email);
   const password = useAuthStore((s) => s.password);
   const loading = useAuthStore((s) => s.loading);
@@ -77,6 +77,13 @@ export function AuthPanel({ onClose }: { onClose: () => void }) {
               <UserPlus size={17} /> Crear cuenta
             </button>
           </div>
+          <button
+            type="button"
+            onClick={() => { onClose(); onOpenTutorial?.(); }}
+            className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-[#EADDE9] bg-white/70 text-xs font-semibold text-[#6E5C69]"
+          >
+            <BookOpen size={15} /> Ver tutorial
+          </button>
         </div>
       </div>
     </div>

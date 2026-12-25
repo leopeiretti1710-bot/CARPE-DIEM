@@ -25,13 +25,23 @@ export function dateKey(year: number, month1: number, day: number): string {
   return `${year}-${String(month1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
 }
 export function parseMonthKey(key: string): { year: number; month: number } {
-  const [y, m] = key.split('-').map(Number);
-  return { year: y || new Date().getFullYear(), month: m || new Date().getMonth() + 1 };
+  const [yRaw, mRaw] = key.split('-').map(Number);
+  const fallback = new Date();
+  const year = Number.isFinite(yRaw) && yRaw > 0 ? Math.floor(yRaw) : fallback.getFullYear();
+  const month = Number.isFinite(mRaw) && mRaw >= 1 && mRaw <= 12 ? Math.floor(mRaw) : fallback.getMonth() + 1;
+  return { year, month };
 }
 export function addMonths(key: string, delta: number): string {
   const { year, month } = parseMonthKey(key);
   const d = new Date(year, month - 1 + delta, 1);
   return monthKey(d.getFullYear(), d.getMonth() + 1);
+}
+/** Fecha local (no UTC) para que "Hoy" no se corra con la zona horaria. */
+export function localDateKey(date: Date = new Date()): string {
+  return dateKey(date.getFullYear(), date.getMonth() + 1, date.getDate());
+}
+export function localMonthKey(date: Date = new Date()): string {
+  return monthKey(date.getFullYear(), date.getMonth() + 1);
 }
 
 export function dayFromUV(u: number, v: number, year: number, month1: number): number | null {
@@ -136,7 +146,9 @@ export function drawCalendarCanvas(opts: CalendarTextureOptions): HTMLCanvasElem
   const offset = (first.getDay() + 6) % 7;
   const daysInMonth = new Date(year, m, 0).getDate();
   const today = new Date();
-  const todayKey = dateKey(today.getFullYear(), today.getMonth() + 1, today.getDate());
+  const todayYear = today.getFullYear();
+  const todayMonth = today.getMonth() + 1;
+  const todayDay = today.getDate();
 
   for (let day = 1; day <= daysInMonth; day++) {
     const slot = offset + day - 1;
@@ -146,7 +158,8 @@ export function drawCalendarCanvas(opts: CalendarTextureOptions): HTMLCanvasElem
     const y = gridY + row * cellH;
     const cx = x + cellW / 2;
     const key = dateKey(year, m, day);
-    const isToday = key === todayKey;
+    // Se valida año + mes + día: resaltar "Hoy" nunca depende de un mes distinto.
+    const isToday = year === todayYear && m === todayMonth && day === todayDay;
     const isSelected = selectedDate === key;
     const isHovered = hoveredDay === day;
 

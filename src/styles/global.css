@@ -6,7 +6,8 @@ body,
   margin: 0;
   padding: 0;
   width: 100%;
-  height: 100%;
+  height: 100dvh;
+  min-height: 100dvh;
   overflow: hidden;
 }
 
@@ -34,6 +35,11 @@ button {
 
 canvas {
   touch-action: none;
+}
+
+@keyframes calendar-sheet-in {
+  from { opacity: 0; transform: translateY(10px) scale(0.985); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
 }
 
 /* Zonas seguras para celular (notch / barra de gestos). */

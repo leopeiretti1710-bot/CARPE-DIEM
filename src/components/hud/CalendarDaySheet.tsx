@@ -132,7 +132,7 @@ export function CalendarDaySheet() {
   );
 
   return (
-    <div className="h-full w-full overflow-hidden rounded-[22px] border shadow-xl" style={{ backgroundColor: '#FAF4EC', borderColor: '#DCCBBB', color: '#3B2F2A' }}>
+    <div className="h-full w-full overflow-hidden rounded-[22px] border shadow-xl" style={{ backgroundColor: '#FAF4EC', borderColor: '#DCCBBB', color: '#3B2F2A', animation: 'calendar-sheet-in 240ms ease-out both' }}>
       <div className="border-b px-3 py-3" style={{ borderColor: '#E7D9CB', background: 'linear-gradient(180deg,#F6ECE1,#FAF4EC)' }}>
         <div className="flex items-center justify-between gap-2">
           <button type="button" onClick={() => setCalendarView('month')} className="min-h-[36px] rounded-xl px-2 text-xs font-semibold" style={{ backgroundColor: '#EFE3D5', color: '#5A433A' }}>← Ver mes</button>
@@ -149,28 +149,30 @@ export function CalendarDaySheet() {
       </div>
 
       <div className="h-[calc(100%-126px)] overflow-auto px-3 py-3">
-        <div className="space-y-2 rounded-2xl border bg-white/70 p-3" style={{ borderColor: '#EADDD0' }}>
-          <div className="flex gap-2">
-            <input value={title} onChange={(e) => setTitle(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void submit(); } }} placeholder="Título..." className="min-h-[42px] flex-1 rounded-xl border px-3 text-sm outline-none" style={{ borderColor: '#E3D3C4', backgroundColor: '#FFFDF9' }} />
-            <button type="button" onClick={() => void submit()} className="inline-flex min-h-[42px] items-center gap-1 rounded-xl px-3 text-sm font-semibold" style={{ backgroundColor: '#C96D52', color: '#FFF8F3' }}>
-              <Plus size={15} /> Agregar
-            </button>
+        {calendarDayMode === 'quick' && (
+          <div className="space-y-2 rounded-2xl border bg-white/70 p-3" style={{ borderColor: '#EADDD0' }}>
+            <div className="flex gap-2">
+              <input value={title} onChange={(e) => setTitle(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void submit(); } }} placeholder="Título..." className="min-h-[42px] flex-1 rounded-xl border px-3 text-sm outline-none" style={{ borderColor: '#E3D3C4', backgroundColor: '#FFFDF9' }} />
+              <button type="button" onClick={() => void submit()} className="inline-flex min-h-[42px] items-center gap-1 rounded-xl px-3 text-sm font-semibold" style={{ backgroundColor: '#C96D52', color: '#FFF8F3' }}>
+                <Plus size={15} /> Agregar
+              </button>
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              <input type="time" value={time} onChange={(e) => setTime(e.target.value)} className="min-h-[40px] rounded-xl border px-2 text-sm outline-none" style={{ borderColor: '#E3D3C4', backgroundColor: '#FFFDF9' }} />
+              <select value={priority} onChange={(e) => setPriority(e.target.value as 'low'|'normal'|'high')} className="min-h-[40px] rounded-xl border px-2 text-sm outline-none" style={{ borderColor: '#E3D3C4', backgroundColor: '#FFFDF9' }}>
+                <option value="low">Baja</option>
+                <option value="normal">Normal</option>
+                <option value="high">Alta</option>
+              </select>
+              <select value={blockType} onChange={(e) => setBlockType(e.target.value as 'event'|'task'|'focus')} className="min-h-[40px] rounded-xl border px-2 text-sm outline-none" style={{ borderColor: '#E3D3C4', backgroundColor: '#FFFDF9' }}>
+                <option value="event">Evento</option>
+                <option value="task">Tarea</option>
+                <option value="focus">Foco</option>
+              </select>
+            </div>
+            <input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Nota (opcional)" className="min-h-[40px] w-full rounded-xl border px-3 text-sm outline-none" style={{ borderColor: '#E3D3C4', backgroundColor: '#FFFDF9' }} />
           </div>
-          <div className="grid grid-cols-3 gap-2">
-            <input type="time" value={time} onChange={(e) => setTime(e.target.value)} className="min-h-[40px] rounded-xl border px-2 text-sm outline-none" style={{ borderColor: '#E3D3C4', backgroundColor: '#FFFDF9' }} />
-            <select value={priority} onChange={(e) => setPriority(e.target.value as 'low'|'normal'|'high')} className="min-h-[40px] rounded-xl border px-2 text-sm outline-none" style={{ borderColor: '#E3D3C4', backgroundColor: '#FFFDF9' }}>
-              <option value="low">Baja</option>
-              <option value="normal">Normal</option>
-              <option value="high">Alta</option>
-            </select>
-            <select value={blockType} onChange={(e) => setBlockType(e.target.value as 'event'|'task'|'focus')} className="min-h-[40px] rounded-xl border px-2 text-sm outline-none" style={{ borderColor: '#E3D3C4', backgroundColor: '#FFFDF9' }}>
-              <option value="event">Evento</option>
-              <option value="task">Tarea</option>
-              <option value="focus">Foco</option>
-            </select>
-          </div>
-          <input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Nota (opcional)" className="min-h-[40px] w-full rounded-xl border px-3 text-sm outline-none" style={{ borderColor: '#E3D3C4', backgroundColor: '#FFFDF9' }} />
-        </div>
+        )}
 
         {calendarDayMode === 'plan' && (
           <div className="mt-3 space-y-3 rounded-2xl border bg-white/70 p-3" style={{ borderColor: '#EADDD0' }}>
