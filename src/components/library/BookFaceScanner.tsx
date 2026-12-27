@@ -107,6 +107,7 @@ export function BookFaceScanner({ face, newBook = false, onFaceChange, onClose, 
   const lastLiveQuadRef = useRef<Quad | null>(null);
   const autoCaptureRef = useRef(false);
   const streamStartedAtRef = useRef(0);
+  const mountedRef = useRef(true);
 
   const aspect = FACE_ASPECTS[face];
   const label = FACE_LABELS[face];
@@ -134,8 +135,11 @@ export function BookFaceScanner({ face, newBook = false, onFaceChange, onClose, 
   }, [frameSize, imageSize.height, imageSize.width]);
 
   const stopCamera = useCallback(() => {
-    streamRef.current?.getTracks().forEach((track) => track.stop());
+    const active = streamRef.current;
     streamRef.current = null;
+    autoCaptureRef.current = false;
+    try { active?.getTracks().forEach((track) => track.stop()); } catch { /* track ya cerrado */ }
+    if (!mountedRef.current) return;
     setStream(null);
     setTorch(false);
     setTorchSupported(false);
@@ -183,10 +187,14 @@ export function BookFaceScanner({ face, newBook = false, onFaceChange, onClose, 
   }, []);
 
   useEffect(() => {
+    mountedRef.current = true;
     void startCamera();
     return () => {
-      streamRef.current?.getTracks().forEach((track) => track.stop());
+      mountedRef.current = false;
+      const active = streamRef.current;
       streamRef.current = null;
+      autoCaptureRef.current = false;
+      try { active?.getTracks().forEach((track) => track.stop()); } catch { /* track ya cerrado */ }
     };
   }, [startCamera]);
 
@@ -462,9 +470,9 @@ export function BookFaceScanner({ face, newBook = false, onFaceChange, onClose, 
       onClose();
     } catch (err) {
       console.warn('[Carpe Diem] escaneo:', err);
-      setError(err instanceof Error ? err.message : 'No se pudo guardar la imagen. Probá de nuevo o usá Galería.');
+      if (mountedRef.current) setError(err instanceof Error ? err.message : 'No se pudo guardar la imagen. Probá de nuevo o usá Galería.');
     } finally {
-      setBusy(false);
+      if (mountedRef.current) setBusy(false);
     }
   }, [captured, face, newBook, onCapture, onCaptureAndIdentify, onClose, quad]);
 
@@ -481,6 +489,12 @@ export function BookFaceScanner({ face, newBook = false, onFaceChange, onClose, 
     autoCaptureRef.current = false;
     void startCamera();
   }, [startCamera]);
+
+  // Cancelar nunca debe dejar el stream abierto ni disparar actualizaciones tras el unmount.
+  const handleClose = useCallback(() => {
+    stopCamera();
+    onClose();
+  }, [onClose, stopCamera]);
 
   const activePoint = activeCorner !== null ? displayQuad[activeCorner] : null;
   const zoom = 2.2;
@@ -511,7 +525,7 @@ export function BookFaceScanner({ face, newBook = false, onFaceChange, onClose, 
     >
       <div className="mx-auto flex h-full w-full max-w-3xl flex-col px-4 pb-3 pt-2">
         <div className="mb-2 flex items-center justify-between gap-3">
-          <button type="button" onClick={onClose} className="flex h-11 w-11 items-center justify-center rounded-full bg-white/10" aria-label="Cerrar">
+          <button type="button" onClick={handleClose} className="flex h-11 w-11 items-center justify-center rounded-full bg-white/10" aria-label="Cerrar">
             <X size={22} />
           </button>
           <div className="text-center">

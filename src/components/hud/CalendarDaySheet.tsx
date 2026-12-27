@@ -75,24 +75,38 @@ export function CalendarDaySheet() {
   const [priority, setPriority] = useState<'low'|'normal'|'high'>('normal');
   const [blockType, setBlockType] = useState<'event'|'task'|'focus'>('event');
   const [notes, setNotes] = useState('');
+  const [formError, setFormError] = useState<string | null>(null);
 
   const submit = async () => {
     const t = title.trim();
-    if (!t) return;
-    await addEvent({
-      title: t,
-      event_date: selectedDate,
-      notes: notes.trim(),
-      event_time: time || null,
-      priority,
-      block_type: blockType,
-      completed: false,
-    });
-    setTitle('');
-    setTime('');
-    setNotes('');
-    setPriority('normal');
-    setBlockType('event');
+    if (!t) {
+      setFormError('Escribí un título para agregar el evento.');
+      return;
+    }
+    if (!['low', 'normal', 'high'].includes(priority) || !['event', 'task', 'focus'].includes(blockType)) {
+      setFormError('Revisá la prioridad y el tipo de bloqueo.');
+      return;
+    }
+    setFormError(null);
+    try {
+      // Local-first: el store actualiza estado + localStorage al instante y sincroniza con Supabase en segundo plano.
+      await addEvent({
+        title: t,
+        event_date: selectedDate,
+        notes: notes.trim(),
+        event_time: time || null,
+        priority,
+        block_type: blockType,
+        completed: false,
+      });
+      setTitle('');
+      setTime('');
+      setNotes('');
+      setPriority('normal');
+      setBlockType('event');
+    } catch (err) {
+      setFormError(err instanceof Error ? `No se pudo guardar el evento: ${err.message}` : 'No se pudo guardar el evento. Probá de nuevo.');
+    }
   };
 
   const groups = {
@@ -153,10 +167,15 @@ export function CalendarDaySheet() {
           <div className="space-y-2 rounded-2xl border bg-white/70 p-3" style={{ borderColor: '#EADDD0' }}>
             <div className="flex gap-2">
               <input value={title} onChange={(e) => setTitle(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void submit(); } }} placeholder="Título..." className="min-h-[42px] flex-1 rounded-xl border px-3 text-sm outline-none" style={{ borderColor: '#E3D3C4', backgroundColor: '#FFFDF9' }} />
-              <button type="button" onClick={() => void submit()} className="inline-flex min-h-[42px] items-center gap-1 rounded-xl px-3 text-sm font-semibold" style={{ backgroundColor: '#C96D52', color: '#FFF8F3' }}>
+              <button type="button" onClick={() => void submit()} className="inline-flex min-h-[42px] shrink-0 items-center gap-1 rounded-xl px-3 text-sm font-semibold transition-transform hover:brightness-105 active:scale-[0.98]" style={{ backgroundColor: '#C96D52', color: '#FFF8F3' }}>
                 <Plus size={15} /> Agregar
               </button>
             </div>
+            {formError && (
+              <p role="alert" className="rounded-xl border border-red-400 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700">
+                {formError}
+              </p>
+            )}
             <div className="grid grid-cols-3 gap-2">
               <input type="time" value={time} onChange={(e) => setTime(e.target.value)} className="min-h-[40px] rounded-xl border px-2 text-sm outline-none" style={{ borderColor: '#E3D3C4', backgroundColor: '#FFFDF9' }} />
               <select value={priority} onChange={(e) => setPriority(e.target.value as 'low'|'normal'|'high')} className="min-h-[40px] rounded-xl border px-2 text-sm outline-none" style={{ borderColor: '#E3D3C4', backgroundColor: '#FFFDF9' }}>

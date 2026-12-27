@@ -34,6 +34,74 @@ const SHELF_START_X = -SHELF_WIDTH / 2 + SLOT_W / 2;
 
 const noRaycast = () => {};
 
+// Texturas canvas para que el "+" y las acciones de ranura vacía se lean nítidas en +Z.
+// Se crean diferidas en el navegador (nunca en SSR).
+let slotTexturesCache: { plus: THREE.Texture; manual: THREE.Texture; scan: THREE.Texture } | null = null;
+function getSlotTextures() {
+  if (typeof document === 'undefined') return null;
+  if (slotTexturesCache) return slotTexturesCache;
+  const plus = makeTexture(128, 128, (ctx) => {
+    roundedRect(ctx, 12, 12, 104, 104, 26);
+    ctx.fillStyle = 'rgba(255,250,242,0.94)';
+    ctx.fill();
+    ctx.strokeStyle = '#B99B85';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.strokeStyle = '#6E4E3D';
+    ctx.lineWidth = 12;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(64, 36); ctx.lineTo(64, 92);
+    ctx.moveTo(36, 64); ctx.lineTo(92, 64);
+    ctx.stroke();
+  });
+
+  const button = (
+    bg: string,
+    border: string,
+    ink: string,
+    label: string,
+    icon: (ctx: CanvasRenderingContext2D) => void,
+  ) => makeTexture(256, 128, (ctx) => {
+    roundedRect(ctx, 4, 4, 248, 120, 24);
+    ctx.fillStyle = bg;
+    ctx.fill();
+    ctx.strokeStyle = border;
+    ctx.lineWidth = 4;
+    ctx.stroke();
+    icon(ctx);
+    ctx.fillStyle = ink;
+    ctx.font = 'bold 34px system-ui, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, 84, 66);
+  });
+
+  const manual = button('#F7EDE0', '#CFB49D', '#5A433A', 'Manual', (ctx) => {
+    ctx.fillStyle = '#C96D52';
+    ctx.beginPath(); ctx.arc(48, 64, 24, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#FFF8F3';
+    ctx.lineWidth = 6;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(48, 51); ctx.lineTo(48, 77);
+    ctx.moveTo(35, 64); ctx.lineTo(61, 64);
+    ctx.stroke();
+  });
+
+  const scan = button('#E7F1EA', '#9BC4AC', '#2E5C43', 'Escanear', (ctx) => {
+    ctx.fillStyle = '#3E7A5C';
+    roundedRect(ctx, 24, 48, 44, 32, 7);
+    ctx.fill();
+    ctx.fillRect(36, 42, 18, 7);
+    ctx.fillStyle = '#E7F1EA';
+    ctx.beginPath(); ctx.arc(46, 64, 9, 0, Math.PI * 2); ctx.fill();
+  });
+
+  slotTexturesCache = { plus, manual, scan };
+  return slotTexturesCache;
+}
+
 function hash(value: string): number {
   let h = 0;
   for (let i = 0; i < value.length; i++) h = (h * 31 + value.charCodeAt(i)) >>> 0;
@@ -335,6 +403,7 @@ export function LibraryShelfModel({ ghost = false, valid = true, colorVariant }:
   const dragPlane = useMemo(() => new THREE.Plane(new THREE.Vector3(0, 0, 1), 0), []);
   const planeHit = useMemo(() => new THREE.Vector3(), []);
   const dragStartWorld = useRef<THREE.Vector3 | null>(null);
+  const slotTextures = getSlotTextures();
 
   const shelfBooks = useMemo(() => {
     const source = books.length > 0 ? books : DEMO_BOOKS;
@@ -468,32 +537,22 @@ export function LibraryShelfModel({ ghost = false, valid = true, colorVariant }:
                 <boxGeometry args={[SLOT_W - 0.06, BOOK_H - 0.04, BOOK_D - 0.04]} />
                 <meshBasicMaterial color="#FFFFFF" transparent opacity={isMenu ? 0.12 : 0.04} depthWrite={false} />
               </mesh>
-              {showPlus && (
-                <>
-                  <mesh raycast={noRaycast} position={[0, -0.02, 0.16]}>
-                    <planeGeometry args={[0.09, 0.09]} />
-                    <meshBasicMaterial color="#9A7C67" transparent opacity={0.55} depthWrite={false} />
-                  </mesh>
-                  <mesh raycast={noRaycast} position={[0, -0.02, 0.165]}>
-                    <boxGeometry args={[0.045, 0.008, 0.001]} />
-                    <meshBasicMaterial color="#8A6A58" transparent opacity={0.85} />
-                  </mesh>
-                  <mesh raycast={noRaycast} position={[0, -0.02, 0.165]}>
-                    <boxGeometry args={[0.008, 0.045, 0.001]} />
-                    <meshBasicMaterial color="#8A6A58" transparent opacity={0.85} />
-                  </mesh>
-                </>
+              {showPlus && !isMenu && slotTextures && (
+                <mesh raycast={noRaycast} position={[0, -0.02, 0.175]}>
+                  <planeGeometry args={[0.13, 0.13]} />
+                  <meshBasicMaterial map={slotTextures.plus} transparent depthWrite={false} side={THREE.DoubleSide} />
+                </mesh>
               )}
 
-              {isMenu && (
-                <group position={[0, 0.22, 0.24]}>
-                  <mesh onClick={(e) => { e.stopPropagation(); void createInSlot(shelf, index, false); }} position={[-0.055, 0, 0]}>
-                    <boxGeometry args={[0.1, 0.06, 0.02]} />
-                    <meshStandardMaterial color="#F5EBDD" roughness={0.7} />
+              {isMenu && slotTextures && (
+                <group position={[0, 0.16, 0.36]}>
+                  <mesh onClick={(e) => { e.stopPropagation(); void createInSlot(shelf, index, false); }} position={[-0.115, 0, 0]}>
+                    <planeGeometry args={[0.21, 0.105]} />
+                    <meshBasicMaterial map={slotTextures.manual} transparent depthWrite={false} side={THREE.DoubleSide} />
                   </mesh>
-                  <mesh onClick={(e) => { e.stopPropagation(); void createInSlot(shelf, index, true); }} position={[0.055, 0, 0]}>
-                    <boxGeometry args={[0.1, 0.06, 0.02]} />
-                    <meshStandardMaterial color="#E7F1EA" roughness={0.7} />
+                  <mesh onClick={(e) => { e.stopPropagation(); void createInSlot(shelf, index, true); }} position={[0.115, 0, 0]}>
+                    <planeGeometry args={[0.21, 0.105]} />
+                    <meshBasicMaterial map={slotTextures.scan} transparent depthWrite={false} side={THREE.DoubleSide} />
                   </mesh>
                 </group>
               )}

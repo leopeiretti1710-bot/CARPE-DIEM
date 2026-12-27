@@ -23,7 +23,115 @@ const ROTATIONS: Record<BookFace, [number, number, number]> = {
   bottom: [1.15, 0, 0],
 };
 
-function BookRig({ book, activeFace, openAmount, onDoubleTap }: { book: LibraryBook; activeFace: BookFace; openAmount: number; onDoubleTap: () => void; }) {
+type HighlightLike = { page_number: number; page_end?: number | null; excerpt: string; observation?: string | null };
+
+function drawWrapped(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, maxW: number, lineH: number, maxLines: number): number {
+  let lineY = y;
+  let line = '';
+  let count = 0;
+  for (const word of text.split(/\s+/).filter(Boolean)) {
+    const test = line ? line + ' ' + word : word;
+    if (ctx.measureText(test).width > maxW && line) {
+      if (count >= maxLines - 1) break;
+      ctx.fillText(line, x, lineY);
+      lineY += lineH;
+      count++;
+      line = word;
+    } else line = test;
+  }
+  if (line && count < maxLines) {
+    ctx.fillText(line, x, lineY);
+    lineY += lineH;
+  }
+  return lineY;
+}
+
+function makeLeftPageTexture(book: LibraryBook): THREE.Texture {
+  return makeTexture(512, 720, (ctx) => {
+    ctx.fillStyle = '#FBF4EA';
+    ctx.fillRect(0, 0, 512, 720);
+    ctx.strokeStyle = '#E2D2BE';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(34, 34, 444, 652);
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#6E5A4C';
+    ctx.font = 'bold 32px Georgia, serif';
+    const endY = drawWrapped(ctx, book.title || 'Libro sin título', 256, 104, 384, 40, 3);
+    ctx.font = 'italic 20px Georgia, serif';
+    ctx.fillStyle = '#8A766A';
+    ctx.fillText((book.author || 'Autor desconocido').slice(0, 34), 256, endY + 18);
+    ctx.font = 'bold 18px system-ui, sans-serif';
+    ctx.fillStyle = '#9A7C67';
+    ctx.fillText(STATUS_LABELS[book.status] ?? 'Por leer', 256, endY + 66);
+    const rating = Math.max(0, Math.min(5, book.rating ?? 0));
+    ctx.font = '30px Georgia, serif';
+    ctx.fillStyle = '#E0A45A';
+    ctx.fillText('★'.repeat(rating) + '☆'.repeat(5 - rating), 256, endY + 112);
+    if (book.page_count) {
+      ctx.font = '15px system-ui, sans-serif';
+      ctx.fillStyle = '#A08D80';
+      ctx.fillText(`${book.page_count} páginas`, 256, endY + 148);
+    }
+    ctx.fillStyle = '#E4D7C8';
+    for (let i = 0; i < 8; i++) ctx.fillRect(96, 440 + i * 26, i % 3 === 0 ? 260 : 320, 2);
+    ctx.font = 'italic 16px Georgia, serif';
+    ctx.fillStyle = '#9A8576';
+    ctx.fillText('— ' + String(book.current_page || 1) + ' —', 256, 686);
+  });
+}
+
+function makeRightPageTexture(book: LibraryBook, highlights: HighlightLike[], tab: Tab): THREE.Texture {
+  return makeTexture(512, 720, (ctx) => {
+    ctx.fillStyle = '#FFF9F1';
+    ctx.fillRect(0, 0, 512, 720);
+    ctx.strokeStyle = '#E6D8C6';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(34, 34, 444, 652);
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#8A6A5A';
+    ctx.font = 'bold 18px system-ui, sans-serif';
+    let y = 78;
+    if (tab === 'fragmentos') {
+      ctx.fillText('FRAGMENTOS', 60, y);
+      y += 34;
+      if (highlights.length === 0) {
+        ctx.fillStyle = '#8A766A';
+        ctx.font = 'italic 20px Georgia, serif';
+        drawWrapped(ctx, 'Todavía no guardaste fragmentos. Anotá un pasaje en la pestaña Fragmentos y va a aparecer acá.', 60, y, 392, 30, 8);
+      } else {
+        for (const h of highlights.slice(0, 4)) {
+          ctx.fillStyle = '#C96D52';
+          ctx.font = 'bold 15px system-ui, sans-serif';
+          ctx.fillText(`p. ${h.page_number}${h.page_end ? '–' + h.page_end : ''}`, 60, y);
+          y += 26;
+          ctx.fillStyle = '#3B2F2A';
+          ctx.font = 'italic 17px Georgia, serif';
+          y = drawWrapped(ctx, `“${h.excerpt}”`, 60, y, 392, 24, 5) + 20;
+          if (y > 610) break;
+        }
+      }
+    } else {
+      ctx.fillText('NOTAS', 60, y);
+      y += 34;
+      const notes = (book.notes || '').trim();
+      if (!notes) {
+        ctx.fillStyle = '#8A766A';
+        ctx.font = 'italic 20px Georgia, serif';
+        drawWrapped(ctx, 'Tus notas aparecen acá mientras escribís en la pestaña Notas.', 60, y, 392, 30, 8);
+      } else {
+        ctx.fillStyle = '#3B2F2A';
+        ctx.font = '18px Georgia, serif';
+        drawWrapped(ctx, notes, 60, y, 392, 27, 18);
+      }
+    }
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#9A8576';
+    ctx.font = 'italic 16px Georgia, serif';
+    ctx.fillText(String(book.current_page || 1), 256, 686);
+  });
+}
+
+function BookRig({ book, activeFace, openAmount, highlights, tab, onDoubleTap }: { book: LibraryBook; activeFace: BookFace; openAmount: number; highlights: HighlightLike[]; tab: Tab; onDoubleTap: () => void; }) {
   const urls = useLibraryStore((s) => s.faceUrls);
   const [textures, setTextures] = useState<Partial<Record<BookFace, THREE.Texture>>>({});
   const group = useRef<THREE.Group>(null);
@@ -66,32 +174,17 @@ function BookRig({ book, activeFace, openAmount, onDoubleTap }: { book: LibraryB
 
   useEffect(() => () => { Object.values(textures).forEach((t) => t?.dispose()); }, []);
 
-  // Páginas reales generadas en canvas, con colorSpace/anisotropía correctos y limpieza al desmontar.
-  const pageTexture = useMemo(
-    () => makeTexture(512, 720, (ctx) => {
-      ctx.fillStyle = '#FBF4EA';
-      ctx.fillRect(0, 0, 512, 720);
-      ctx.fillStyle = '#6E5A4C';
-      ctx.font = 'bold 30px Georgia, serif';
-      ctx.textAlign = 'center';
-      ctx.fillText((book.title || 'Libro sin título').slice(0, 22), 256, 92);
-      ctx.font = '18px Georgia, serif';
-      ctx.fillStyle = '#8A766A';
-      ctx.fillText((book.author || 'Autor desconocido').slice(0, 26), 256, 126);
-      ctx.textAlign = 'left';
-      for (let i = 0; i < 15; i++) {
-        const y = 190 + i * 32;
-        ctx.fillStyle = i % 4 === 0 ? '#D8C7B4' : '#E4D7C8';
-        ctx.fillRect(72, y, i % 5 === 0 ? 320 : 368, i % 3 === 0 ? 3 : 2);
-      }
-      ctx.fillStyle = '#9A8576';
-      ctx.font = 'italic 16px Georgia, serif';
-      ctx.textAlign = 'center';
-      ctx.fillText('— ' + String(book.current_page || 1) + ' —', 256, 686);
-    }),
-    [book.title, book.author, book.current_page],
+  // Páginas izquierda y derecha separadas, con limpieza de CanvasTexture al cambiar o desmontar.
+  const leftPageTexture = useMemo(
+    () => makeLeftPageTexture(book),
+    [book.title, book.author, book.status, book.rating, book.page_count, book.current_page],
   );
-  useEffect(() => () => pageTexture.dispose(), [pageTexture]);
+  const rightPageTexture = useMemo(
+    () => makeRightPageTexture(book, highlights, tab),
+    [book.notes, book.current_page, highlights, tab],
+  );
+  useEffect(() => () => leftPageTexture.dispose(), [leftPageTexture]);
+  useEffect(() => () => rightPageTexture.dispose(), [rightPageTexture]);
 
   useFrame((_, delta) => {
     if (group.current) {
@@ -127,7 +220,7 @@ function BookRig({ book, activeFace, openAmount, onDoubleTap }: { book: LibraryB
       </group>
       <mesh position={[W * 0.02, 0, -coverD * 0.1]} castShadow receiveShadow>
         <boxGeometry args={[pageW, pageH, pageD]} />
-        <meshStandardMaterial color="#FFFFFF" map={pageTexture} roughness={0.95} />
+        <meshStandardMaterial color="#FFFFFF" map={leftPageTexture} roughness={0.95} />
       </mesh>
       <mesh position={[W / 2 - 0.03, 0, 0]} castShadow>
         <boxGeometry args={[0.01, pageH, pageD]} />
@@ -154,23 +247,22 @@ function BookRig({ book, activeFace, openAmount, onDoubleTap }: { book: LibraryB
           </mesh>
           <mesh position={[0.01, 0, -coverD / 2 - 0.008]} receiveShadow>
             <boxGeometry args={[pageW - 0.02, pageH - 0.02, 0.01]} />
-            <meshStandardMaterial color="#FFFFFF" map={pageTexture} roughness={0.96} />
+            <meshStandardMaterial color="#FFFFFF" map={leftPageTexture} roughness={0.96} />
           </mesh>
         </group>
       </group>
 
-      {openAmount > 0.05 && (
-        <group position={[0.02, 0, 0.02]}>
-          <mesh position={[-pageW / 4, 0, 0.01]} rotation={[0, -0.06 * openAmount, 0]}>
-            <boxGeometry args={[pageW / 2 - 0.02, pageH - 0.04, 0.008]} />
-            <meshStandardMaterial color="#FFFFFF" map={pageTexture} roughness={0.96} />
-          </mesh>
-          <mesh position={[pageW / 4, 0, 0.02]} rotation={[0, 0.06 * openAmount, 0]}>
-            <boxGeometry args={[pageW / 2 - 0.02, pageH - 0.04, 0.008]} />
-            <meshStandardMaterial color="#FFFFFF" map={pageTexture} roughness={0.96} />
-          </mesh>
-        </group>
-      )}
+      {/* Hojas abiertas siempre montadas: evita pop/remount al cambiar de pestaña. */}
+      <group position={[0.02, 0, 0.02]}>
+        <mesh position={[-pageW / 4, 0, 0.075]} rotation={[0, -0.06 * openAmount, 0]}>
+          <boxGeometry args={[pageW / 2 - 0.02, pageH - 0.04, 0.008]} />
+          <meshStandardMaterial color="#FFFFFF" map={leftPageTexture} roughness={0.96} />
+        </mesh>
+        <mesh position={[pageW / 4, 0, 0.08]} rotation={[0, 0.06 * openAmount, 0]}>
+          <boxGeometry args={[pageW / 2 - 0.02, pageH - 0.04, 0.008]} />
+          <meshStandardMaterial color="#FFFFFF" map={rightPageTexture} roughness={0.96} />
+        </mesh>
+      </group>
     </group>
   );
 }
@@ -222,9 +314,9 @@ export function BookInspector3D({ book, onClose, onScanFace }: Props) {
     [highlights, book.id],
   );
 
+  // Un solo estado de apertura coherente por pestaña: Fragmentos → Ajustes no cierra ni reabre el libro.
   useEffect(() => {
-    if (tab === 'notas' || tab === 'fragmentos') setOpenAmount(1);
-    if (tab === 'caras' || tab === 'ajustes') setOpenAmount(0);
+    setOpenAmount(tab === 'caras' ? 0 : 1);
   }, [tab]);
 
   useEffect(() => {
@@ -279,7 +371,10 @@ export function BookInspector3D({ book, onClose, onScanFace }: Props) {
     await updateBookFace(book.id, activeFace, file);
   };
 
-  const sheetH = expanded ? 'min(72dvh, 720px)' : 'min(40dvh, 420px)';
+  const isFaces = tab === 'caras';
+  const sheetH = expanded
+    ? 'min(72dvh, 720px)'
+    : isFaces ? 'min(42dvh, 430px)' : 'min(58dvh, 620px)';
 
   return (
     <div className="fixed inset-0 z-[80] flex flex-col bg-[#2A201B]" style={{ paddingTop: 'env(safe-area-inset-top)', paddingBottom: 'env(safe-area-inset-bottom)' }}>
@@ -290,9 +385,11 @@ export function BookInspector3D({ book, onClose, onScanFace }: Props) {
             <ChevronLeft size={22} />
           </button>
         </div>
-        <div className="absolute left-1/2 top-4 z-10 -translate-x-1/2">
-          <span className="rounded-full bg-black/25 px-3 py-2 text-[11px] font-semibold text-white/90 backdrop-blur">Cara activa: {FACE_SHORT[activeFace]}</span>
-        </div>
+        {tab === 'caras' && (
+          <div className="absolute left-1/2 top-4 z-10 -translate-x-1/2">
+            <span className="rounded-full bg-black/25 px-3 py-2 text-[11px] font-semibold text-white/90 backdrop-blur">Cara activa: {FACE_SHORT[activeFace]}</span>
+          </div>
+        )}
         <div className="absolute right-4 top-4 z-10">
           <button type="button" onClick={() => setOpenAmount((v) => (v > 0.5 ? 0 : 1))} className="min-h-[44px] rounded-full bg-[#F3E5D6] px-4 text-sm font-semibold text-[#5A3E2F] shadow">
             {openAmount > 0.5 ? 'Cerrar libro' : 'Abrir libro'}
@@ -304,13 +401,13 @@ export function BookInspector3D({ book, onClose, onScanFace }: Props) {
             <ambientLight intensity={0.9} />
             <directionalLight position={[2.5, 4, 3]} intensity={1.2} />
             <directionalLight position={[-3, 2, -2]} intensity={0.45} color="#FFDCC0" />
-            <BookRig book={book} activeFace={activeFace} openAmount={openAmount} onDoubleTap={() => setOpenAmount((v) => (v > 0.5 ? 0 : 1))} />
+            <BookRig book={book} activeFace={activeFace} openAmount={openAmount} highlights={bookHighlights} tab={tab} onDoubleTap={() => setOpenAmount((v) => (v > 0.5 ? 0 : 1))} />
             <OrbitControls enablePan={false} minDistance={2.2} maxDistance={4.8} />
           </Canvas>
         </div>
       </div>
 
-      <div className="mx-auto flex w-full max-w-[520px] flex-[0_0_auto] flex-col rounded-t-[28px] border-t border-[#E7D7C8] bg-[#FAF4EC]/[0.96] shadow-[0_-12px_40px_rgba(0,0,0,0.28)] backdrop-blur" style={{ height: sheetH, transition: 'height 220ms ease' }}>
+      <div className="mx-auto flex w-full max-w-[520px] flex-[0_0_auto] flex-col rounded-t-[28px] border-t border-[#E7D7C8] bg-[#FAF4EC]/[0.96] shadow-[0_-12px_40px_rgba(0,0,0,0.28)] backdrop-blur" style={{ height: sheetH, minHeight: isFaces ? undefined : 'min(44dvh, 440px)', transition: 'height 220ms ease' }}>
         <div className="flex items-center justify-center pt-2">
           <button type="button" className="h-1.5 w-12 rounded-full bg-[#D8CABB]" onClick={() => setExpanded((v) => !v)} aria-label={expanded ? 'Compactar panel' : 'Expandir panel'} />
         </div>
@@ -342,7 +439,7 @@ export function BookInspector3D({ book, onClose, onScanFace }: Props) {
           ))}
         </div>
 
-        <div className="min-h-0 flex-1 overflow-auto px-4 py-3">
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-5 pt-3">
           {tab === 'caras' && (
             <div>
               <div className="grid grid-cols-6 gap-1.5">
@@ -350,9 +447,9 @@ export function BookInspector3D({ book, onClose, onScanFace }: Props) {
                   const url = faceUrls[book.id + ':' + face];
                   const active = activeFace === face;
                   return (
-                    <button key={face} type="button" data-book-face-target={face} onClick={() => { setActiveFace(face); window.dispatchEvent(new CustomEvent('book-face-target', { detail: { face } })); }} className={`relative flex min-h-[70px] flex-col items-center justify-center rounded-xl border p-1 ${active ? 'border-[#C96D52] bg-[#FFF8F3]' : 'border-[#E6D8CA] bg-white'}`}>
-                      <div className="flex h-10 w-full items-center justify-center overflow-hidden rounded-lg" style={{ backgroundColor: FALLBACK[face] }}>
-                        {url && !imgErrors[face] ? <img src={url} alt={FACE_SHORT[face]} className="h-full w-full object-contain" onError={() => setImgErrors((p) => ({ ...p, [face]: true }))} /> : <span className="text-[9px] font-bold text-white/90">{FACE_SHORT[face]}</span>}
+                    <button key={face} type="button" data-book-face-target={face} onClick={() => { setActiveFace(face); window.dispatchEvent(new CustomEvent('book-face-target', { detail: { face } })); }} className={`relative flex min-h-[66px] flex-col items-center justify-center rounded-xl border p-1 ${active ? 'border-[#C96D52] bg-[#FFF8F3]' : 'border-[#E6D8CA] bg-white'}`}>
+                      <div className="flex h-9 w-full items-center justify-center overflow-hidden rounded-lg" style={{ backgroundColor: FALLBACK[face] }}>
+                        {url && !imgErrors[face] ? <img src={url} alt={FACE_SHORT[face]} className="h-full w-full object-contain" onError={() => setImgErrors((p) => ({ ...p, [face]: true }))} /> : <span className="text-base font-bold text-white/85" aria-hidden="true">✦</span>}
                       </div>
                       <span className="mt-1 text-[9px] font-semibold leading-tight text-[#5A433A]">{FACE_SHORT[face]}</span>
                       {url && <span className="absolute right-1 top-1 flex h-4 w-4 items-center justify-center rounded-full bg-emerald-500 text-white"><Check size={10} /></span>}
@@ -361,7 +458,7 @@ export function BookInspector3D({ book, onClose, onScanFace }: Props) {
                 })}
               </div>
 
-              <div className="sticky bottom-0 -mx-1 mt-2 flex flex-wrap gap-2 rounded-xl bg-[#FAF4EC]/95 px-1 py-2 backdrop-blur">
+              <div className="mt-3 flex flex-wrap gap-2 px-1 pb-1">
                 <button type="button" onClick={() => onScanFace(activeFace)} className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[#C96D52] px-4 text-sm font-semibold text-white"><Camera size={16} /> Escanear</button>
                 <label className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-xl border border-[#DFCDBD] bg-white px-4 text-sm font-semibold text-[#5A433A]">
                   <ImagePlus size={16} /> Galería

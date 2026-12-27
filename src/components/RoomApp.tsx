@@ -244,10 +244,20 @@ export default function RoomApp() {
   const showTutorial = !!onboardingKey && (tutorialForceStep !== null || !onboardingDone)
     && !shopOpen && !inspectorId && !scanner && panel === null && focusMode === 'none';
 
+  const closeScanner = useCallback(() => {
+    setScanner(null);
+    setFocusMode('biblioteca');
+  }, [setFocusMode]);
+
+  const closeInspector = useCallback(() => {
+    setInspectorId(null);
+    setFocusMode('biblioteca');
+  }, [setFocusMode]);
+
   const closeTop = useCallback(() => {
     if (showTutorial) { finishTutorial(); return; }
-    if (scanner) setScanner(null);
-    else if (inspectorId) setInspectorId(null);
+    if (scanner) closeScanner();
+    else if (inspectorId) closeInspector();
     else if (shopOpen) setShopOpen(false);
     else if (panel) setPanel(null);
     else if (useRoomStore.getState().focusMode !== 'none') useRoomStore.getState().setFocusMode('none');
@@ -256,7 +266,7 @@ export default function RoomApp() {
       if (store.ghost) store.cancelPlacement();
       else if (store.selectedId) store.selectItem(null);
     }
-  }, [scanner, inspectorId, panel, shopOpen, showTutorial, finishTutorial]);
+  }, [scanner, inspectorId, panel, shopOpen, showTutorial, finishTutorial, closeScanner, closeInspector]);
 
 
 
@@ -327,7 +337,7 @@ export default function RoomApp() {
         {inspectorBook && (
           <BookInspector3D
             book={inspectorBook}
-            onClose={() => setInspectorId(null)}
+            onClose={closeInspector}
             onScanFace={(face) => setScanner({ bookId: inspectorBook.id, face })}
           />
         )}
@@ -337,7 +347,7 @@ export default function RoomApp() {
             face={scanner.face}
             newBook={!scanner.bookId}
             onFaceChange={(nextFace) => setScanner((prev) => (prev ? { ...prev, face: nextFace } : prev))}
-            onClose={() => setScanner(null)}
+            onClose={closeScanner}
             onCapture={(blob) => commitCapture(blob, false)}
             onCaptureAndIdentify={(blob) => commitCapture(blob, true)}
           />

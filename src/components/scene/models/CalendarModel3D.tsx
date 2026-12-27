@@ -133,7 +133,9 @@ function CalendarPaper({ ghost, valid, colorVariant }: { ghost?: boolean; valid?
           distanceFactor={1.15}
           style={{ width: '360px', height: '470px', pointerEvents: 'auto' }}
         >
-          <CalendarDaySheet />
+          <div style={{ width: '100%', height: '100%' }} onPointerDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()}>
+            <CalendarDaySheet />
+          </div>
         </Html>
       )}
 
