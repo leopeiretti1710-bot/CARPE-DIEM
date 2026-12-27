@@ -75,7 +75,7 @@ function drawFloor(ctx: CanvasRenderingContext2D, style: FloorStyleId, base: str
         ctx.fillStyle = mix(base, accent, 0.12 + rand() * 0.5);
         roundedRect(ctx, x + 2, y + 2, plankW - 4, rowH - 4, 5);
         ctx.fill();
-        ctx.strokeStyle = rgba(accent, 0.32);
+        ctx.strokeStyle = rgba(accent, 0.44);
         ctx.lineWidth = 2;
         ctx.stroke();
         for (let grain = 0; grain < 4; grain++) {
@@ -319,7 +319,7 @@ function drawWall(ctx: CanvasRenderingContext2D, style: WallStyleId, base: strin
 
 export function createFloorTexture(style: FloorStyleId, base: string, accent = base): THREE.CanvasTexture {
   const texture = makeTexture(1024, 1024, (ctx) => drawFloor(ctx, style, base, accent));
-  return finishTexture(texture, 1.6, 1.6);
+  return finishTexture(texture, 2.2, 2.2);
 }
 
 export function createWallTexture(style: WallStyleId, base: string, accent = base): THREE.CanvasTexture {

@@ -19,7 +19,7 @@ const noRaycast = () => {};
 const BG_BY_THEME = {
   dia: { center: '#F3FAF8', mid: '#DCEDEA', edge: '#BFD6D1' },      // teal suave
   tarde: { center: '#FFF3E8', mid: '#F7DDCA', edge: '#EBC9B2' },    // durazno suave
-  noche: { center: '#283457', mid: '#1E2845', edge: '#161D33' },     // índigo
+  noche: { center: '#2C3B63', mid: '#1E2948', edge: '#131A2E' },     // índigo lunar con degradado visible
 } as const;
 
 function SceneBackground() {
@@ -34,7 +34,7 @@ function SceneBackground() {
     if (ctx) {
       const gradient = ctx.createRadialGradient(256, 196, 24, 256, 256, 380);
       gradient.addColorStop(0, colors.center);
-      gradient.addColorStop(0.58, colors.mid);
+      gradient.addColorStop(0.54, colors.mid);
       gradient.addColorStop(1, colors.edge);
       ctx.fillStyle = gradient;
       ctx.fillRect(0, 0, 512, 512);
@@ -62,7 +62,7 @@ function Lights() {
       case 'tarde':
         return { ambient: 0.42, hemiSky: '#FFF0DE', hemiGround: '#C49A8F', hemi: 0.56, dirColor: '#FFC47C', dirIntensity: 1.65, dirPos: [-5, 3.5, 2.5] as [number, number, number] };
       case 'noche':
-        return { ambient: 0.42, hemiSky: '#CBD8FF', hemiGround: '#5B4E73', hemi: 0.5, dirColor: '#B9C8FF', dirIntensity: 0.6, dirPos: [-3, 5.5, 3] as [number, number, number] };
+        return { ambient: 0.58, hemiSky: '#B7CEFA', hemiGround: '#7A6B9A', hemi: 0.62, dirColor: '#B7CEFA', dirIntensity: 0.3, dirPos: [-3, 6.5, 4] as [number, number, number] };
       case 'dia':
       default:
         return { ambient: 0.52, hemiSky: '#FFF7FC', hemiGround: '#C7A9C9', hemi: 0.62, dirColor: '#FFF1DC', dirIntensity: 1.55, dirPos: [-4, 6, 4] as [number, number, number] };
@@ -86,10 +86,14 @@ function Lights() {
         shadow-camera-right={5}
         shadow-camera-top={5}
         shadow-camera-bottom={-5}
-        shadow-bias={-0.0002}
-        shadow-normalBias={0.02}
-        shadow-radius={4}
+        shadow-bias={theme === 'noche' ? -0.0006 : -0.0002}
+        shadow-normalBias={theme === 'noche' ? 0.045 : 0.02}
+        shadow-radius={theme === 'noche' ? 8 : 4}
       />
+      {/* Relleno cálido sin sombras para que muebles y libros legibles no se vean grises en Noche. */}
+      {theme === 'noche' && (
+        <directionalLight position={[4, 3.2, 5]} intensity={0.42} color="#FFD8B4" />
+      )}
     </>
   );
 }
@@ -104,7 +108,7 @@ function RoomContent({ onOpenLibrary, onOpenCalendar }: Props) {
       <ContactShadows
         position={[0, 0.01, 0]}
         scale={6.4}
-        opacity={theme === 'noche' ? 0.22 : 0.32}
+        opacity={theme === 'noche' ? 0.12 : 0.32}
         blur={2.6}
         far={3.2}
         resolution={512}
@@ -126,43 +130,72 @@ function computeRoomCamera(aspect: number, mobilePortrait: boolean, fovDeg: numb
   const fov = THREE.MathUtils.degToRad(fovDeg);
   const tanV = Math.tan(fov / 2);
   const tanH = tanV * Math.max(0.2, aspect);
-  const dir = new THREE.Vector3(1, 0.76, 1).normalize();
+  // En PC bajamos la elevación a ~26° para lucir de frente ventana, calendario y libros.
+  const dir = new THREE.Vector3(1, mobilePortrait ? 0.76 : 0.68, 1).normalize();
   const right = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), dir).normalize();
   const up = new THREE.Vector3().crossVectors(dir, right).normalize();
   const anchor = new THREE.Vector3(0, 1.4, 0);
 
-  let minR = Infinity, maxR = -Infinity, minU = Infinity, maxU = -Infinity, maxD = 0;
-  for (const x of [-2.5, 2.5]) {
-    for (const y of [0, 3]) {
-      for (const z of [-2.5, 2.5]) {
-        const rel = new THREE.Vector3(x, y, z).sub(anchor);
-        const r = rel.dot(right);
-        const u = rel.dot(up);
-        const d = rel.dot(dir);
-        minR = Math.min(minR, r);
-        maxR = Math.max(maxR, r);
-        minU = Math.min(minU, u);
-        maxU = Math.max(maxU, u);
-        maxD = Math.max(maxD, d);
-      }
+  const project = (xs: number[], ys: number[], zs: number[]) => {
+    let minR = Infinity, maxR = -Infinity, minU = Infinity, maxU = -Infinity, maxD = 0;
+    const corners: THREE.Vector3[] = [];
+    for (const x of xs) for (const y of ys) for (const z of zs) {
+      const rel = new THREE.Vector3(x, y, z).sub(anchor);
+      corners.push(rel);
+      minR = Math.min(minR, rel.dot(right));
+      maxR = Math.max(maxR, rel.dot(right));
+      minU = Math.min(minU, rel.dot(up));
+      maxU = Math.max(maxU, rel.dot(up));
+      maxD = Math.max(maxD, rel.dot(dir));
     }
+    return { corners, minR, maxR, minU, maxU, maxD };
+  };
+
+  if (mobilePortrait) {
+    // En móvil conservamos el encuadre probado: ventana izq. y biblioteca der. enteras sobre el Mp3ClickWheel.
+    const c = project([-2.5, 2.5], [0, 3], [-2.5, 2.5]);
+    const { maxD } = c;
+    const width = c.maxR - c.minR;
+    const height = c.maxU - c.minU;
+    const usableV = tanV * 0.66;
+    const dist = Math.max((height / 2) / usableV, (width / 2) / tanH) + maxD * 0.7;
+    const verticalShift = dist * usableV * 0.333;
+    const target = anchor.clone()
+      .addScaledVector(right, (c.minR + c.maxR) / 2)
+      .addScaledVector(up, (c.minU + c.maxU) / 2 - verticalShift);
+    return { pos: target.clone().addScaledVector(dir, dist), target };
   }
-  const width = maxR - minR;
-  const height = maxU - minU;
-  const usableV = tanV * (mobilePortrait ? 0.66 : 1);
-  // En móvil acercamos el diorama hasta ~92% del ancho útil (ventana izq. y biblioteca der. siguen enteras).
-  const pad = 1.0;
-  const dist = Math.max((height / 2 * pad) / usableV, (width / 2 * pad) / tanH) + maxD * (mobilePortrait ? 0.7 : 1);
-  const centerR = (minR + maxR) / 2;
-  const centerU = (minU + maxU) / 2;
-  // Bajar el objetivo desplaza la escena hacia arriba en pantalla (centro de los 2/3 superiores).
-  const verticalShift = mobilePortrait ? dist * usableV * 0.333 : height * 0.03;
-  const lateralShift = mobilePortrait ? 0 : width * 0.04;
-  const target = anchor.clone()
-    .addScaledVector(right, centerR + lateralShift)
-    .addScaledVector(up, centerU - verticalShift);
-  const pos = target.clone().addScaledVector(dir, dist);
-  return { pos, target };
+
+  // PC: ajuste perspectivo exacto con los extremos reales (losa + cornisa): el diorama ocupa ~82% del alto, centrado.
+  const { corners } = project([-2.62, 2.62], [-0.26, 3.05], [-2.62, 2.62]);
+  const fillV = 0.82;
+  const fillH = 0.86;
+  let tu = 0;
+  let tr = 0;
+  let dist = 12;
+  for (let i = 0; i < 4; i++) {
+    let need = 0;
+    for (const c of corners) {
+      const d = c.dot(dir);
+      need = Math.max(need, d + Math.max(
+        Math.abs(c.dot(up) - tu) / (tanV * fillV),
+        Math.abs(c.dot(right) - tr) / (tanH * fillH),
+      ));
+    }
+    dist = need;
+    let hi = -Infinity, lo = Infinity, ri = -Infinity, le = Infinity;
+    for (const c of corners) {
+      const depth = Math.max(0.5, dist - c.dot(dir));
+      const sy = (c.dot(up) - tu) / (tanV * depth);
+      const sx = (c.dot(right) - tr) / (tanH * depth);
+      hi = Math.max(hi, sy); lo = Math.min(lo, sy);
+      ri = Math.max(ri, sx); le = Math.min(le, sx);
+    }
+    tu += ((hi + lo) / 2) * tanV * dist;
+    tr += ((ri + le) / 2) * tanH * dist;
+  }
+  const target = anchor.clone().addScaledVector(right, tr).addScaledVector(up, tu);
+  return { pos: target.clone().addScaledVector(dir, dist), target };
 }
 
 function CameraRig() {

@@ -125,6 +125,8 @@ export default function RoomApp() {
   const updateBookFace = useLibraryStore((s) => s.updateBookFace);
   const identifyBook = useLibraryStore((s) => s.identifyBook);
   const setLibraryNotice = useLibraryStore((s) => s.setNotice);
+  const deleteError = useLibraryStore((s) => s.deleteError);
+  const clearDeleteError = useLibraryStore((s) => s.clearDeleteError);
 
   const syncFromCloud = useLibraryStore((s) => s.syncFromCloud);
 
@@ -351,6 +353,13 @@ export default function RoomApp() {
             onCapture={(blob) => commitCapture(blob, false)}
             onCaptureAndIdentify={(blob) => commitCapture(blob, true)}
           />
+        )}
+
+        {deleteError && (
+          <div role="alert" className="top-safe pointer-events-auto absolute left-1/2 top-3 z-[120] flex max-w-[min(92vw,440px)] -translate-x-1/2 items-start gap-2 rounded-2xl border border-red-400 bg-red-600 px-4 py-3 text-sm font-semibold text-white shadow-lg">
+            <span className="flex-1">{deleteError}</span>
+            <button type="button" onClick={clearDeleteError} aria-label="Cerrar aviso" className="min-h-[44px] min-w-[28px] text-lg leading-none text-white">×</button>
+          </div>
         )}
 
         {identifyingBookId && !scanner && (

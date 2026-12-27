@@ -301,12 +301,23 @@ export function BookInspector3D({ book, onClose, onScanFace }: Props) {
   const [community, setCommunity] = useState<Array<{ face: BookFace; storage_path: string; previewUrl: string | null }>>([]);
   const [loadingCommunity, setLoadingCommunity] = useState(false);
   const [showCommunity, setShowCommunity] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draft, setDraft] = useState({ pageNumber: '', pageEnd: '', excerpt: '', observation: '' });
   const draftRef = useRef({ pageNumber: '', pageEnd: '', excerpt: '', observation: '' });
   const [imgErrors, setImgErrors] = useState<Record<string, boolean>>({});
 
-  useEffect(() => { setImgErrors({}); }, [book.id, book.cover_path, book.spine_path, book.back_cover_path, book.edge_path, book.top_path, book.bottom_path]);
+  useEffect(() => { setImgErrors({}); setConfirmDelete(false); setDeleteError(null); }, [book.id, book.cover_path, book.spine_path, book.back_cover_path, book.edge_path, book.top_path, book.bottom_path]);
+
+  const handleDelete = async () => {
+    try {
+      await deleteBook(book.id);
+      onClose();
+    } catch (err) {
+      setDeleteError(err instanceof Error ? `No se pudo eliminar el libro: ${err.message}` : 'No se pudo eliminar el libro. Probá de nuevo.');
+    }
+  };
 
   const isIdentifying = identifyingBookId === book.id;
   const bookHighlights = useMemo(
@@ -591,8 +602,21 @@ export function BookInspector3D({ book, onClose, onScanFace }: Props) {
               </label>
               <div className="flex flex-wrap gap-2 pt-1">
                 <button type="button" onClick={() => window.dispatchEvent(new CustomEvent('library-action-ui', { detail: 'manual-identify' }))} className="min-h-[44px] rounded-xl border border-[#E6DACA] bg-white px-4 text-sm font-semibold text-[#5A433A]">Buscar datos por lomo</button>
-                <button type="button" onClick={() => { if (confirm('¿Eliminar este libro?')) { void deleteBook(book.id); onClose(); } }} className="min-h-[44px] rounded-xl border border-[#F0D2CC] bg-[#FFF7F5] px-4 text-sm font-semibold text-[#A14E42]">Eliminar libro</button>
+                {!confirmDelete && (
+                  <button type="button" onClick={() => setConfirmDelete(true)} className="min-h-[44px] rounded-xl border border-[#F0D2CC] bg-[#FFF7F5] px-4 text-sm font-semibold text-[#A14E42]">Eliminar libro</button>
+                )}
               </div>
+              {confirmDelete && (
+                <div role="alertdialog" aria-label="Confirmar eliminación de libro" className="rounded-2xl border border-[#F0C6BE] bg-[#FFF5F3] p-3">
+                  <p className="text-sm font-semibold text-[#8C332C]">¿Eliminar «{book.title || 'este libro'}»?</p>
+                  <p className="mt-1 text-xs text-[#8C5B54]">Se borra de este dispositivo y de tu cuenta si iniciaste sesión. No se puede deshacer.</p>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <button type="button" onClick={() => void handleDelete()} className="min-h-[44px] rounded-xl bg-[#B43E35] px-4 text-sm font-semibold text-white transition-transform active:scale-[0.98]">Sí, eliminar libro</button>
+                    <button type="button" onClick={() => setConfirmDelete(false)} className="min-h-[44px] rounded-xl border border-[#E6D8CA] bg-white px-4 text-sm font-semibold text-[#5A433A]">Cancelar</button>
+                  </div>
+                  {deleteError && <p role="alert" className="mt-2 rounded-lg bg-red-50 px-2 py-1 text-xs font-semibold text-red-700">{deleteError}</p>}
+                </div>
+              )}
               {notice && <p className="text-xs text-[#7A6257]">{notice}</p>}
             </div>
           )}

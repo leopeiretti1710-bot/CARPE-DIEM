@@ -125,6 +125,29 @@ export function CutawayRoom() {
     return geometry;
   }, []);
 
+  // RoundedBoxGeometry mapea UVs distinto en cada cara; reproyectamos por normal para que
+  // las rayas corran siempre verticales en ambas paredes y encajen sin costura en la esquina.
+  const fixWallUVs = useCallback((mesh: THREE.Mesh) => {
+    const geo = mesh.geometry;
+    const pos = geo.attributes.position;
+    const norm = geo.attributes.normal;
+    const uv = geo.attributes.uv;
+    if (!pos || !norm || !uv) return;
+    for (let i = 0; i < pos.count; i++) {
+      const ax = Math.abs(norm.getX(i));
+      const ay = Math.abs(norm.getY(i));
+      const az = Math.abs(norm.getZ(i));
+      if (ay >= ax && ay >= az) {
+        uv.setXY(i, pos.getX(i) / ROOM + 0.5, pos.getZ(i) / ROOM + 0.5);
+      } else if (az >= ax) {
+        uv.setXY(i, pos.getX(i) / ROOM + 0.5, 0.5 - pos.getY(i) / WALL_H);
+      } else {
+        uv.setXY(i, pos.getZ(i) / ROOM + 0.5, 0.5 - pos.getY(i) / WALL_H);
+      }
+    }
+    uv.needsUpdate = true;
+  }, []);
+
   useEffect(
     () => () => {
       floorTexture.dispose();
@@ -161,10 +184,14 @@ export function CutawayRoom() {
 
   return (
     <group>
-      {/* Una sola superficie texturizada en Y=0; el canto queda por debajo para evitar z-fighting. */}
-      <RoundedBox args={[ROOM, 0.12, ROOM]} radius={0.045} smoothness={4} position={[0, -0.07, 0]} receiveShadow raycast={noRaycast}>
-        <meshStandardMaterial color="#B98A6C" roughness={0.94} />
+      {/* Losa con volumen de diorama en doble tono, siempre por debajo de Y=0 (sin z-fighting). */}
+      <RoundedBox args={[ROOM + 0.06, 0.19, ROOM + 0.06]} radius={0.055} smoothness={4} position={[0, -0.105, 0]} receiveShadow raycast={noRaycast}>
+        <meshStandardMaterial color="#B98A6C" roughness={0.92} />
       </RoundedBox>
+      <RoundedBox args={[ROOM - 0.1, 0.06, ROOM - 0.1]} radius={0.03} smoothness={4} position={[0, -0.23, 0]} receiveShadow raycast={noRaycast}>
+        <meshStandardMaterial color="#93654C" roughness={0.94} />
+      </RoundedBox>
+      {/* Una sola superficie texturizada en Y=0. */}
       <mesh
         rotation={[-Math.PI / 2, 0, 0]}
         position={[0, 0, 0]}
@@ -176,7 +203,7 @@ export function CutawayRoom() {
         <meshStandardMaterial map={floorTexture} color="#FFFFFF" roughness={0.88} metalness={0.02} />
       </mesh>
 
-      {/* Paredes en L con textura suave */}
+      {/* Paredes en L con textura suave y UVs verticales coherentes */}
       <RoundedBox
         args={[ROOM + WALL_T, WALL_H, WALL_T]}
         radius={0.035}
@@ -184,6 +211,7 @@ export function CutawayRoom() {
         position={[-0.11, WALL_H / 2, -HALF - WALL_T / 2]}
         castShadow
         receiveShadow
+        onUpdate={fixWallUVs}
       >
         <meshStandardMaterial map={backTexture} color="#FFFFFF" roughness={0.96} />
       </RoundedBox>
@@ -194,6 +222,7 @@ export function CutawayRoom() {
         position={[-HALF - WALL_T / 2, WALL_H / 2, -0.11]}
         castShadow
         receiveShadow
+        onUpdate={fixWallUVs}
       >
         <meshStandardMaterial map={leftTexture} color="#FFFFFF" roughness={0.96} />
       </RoundedBox>
@@ -203,30 +232,30 @@ export function CutawayRoom() {
         windowFrame={surfaces.windowFrame}
       />
 
-      {/* Moldura superior y zócalos con cornisa */}
+      {/* Moldura superior y zócalos mate (sin brillo encandilante en Noche) */}
       <RoundedBox args={[ROOM + WALL_T + 0.04, 0.05, WALL_T + 0.04]} radius={0.024} position={[-0.11, WALL_H + 0.02, -HALF - WALL_T / 2]} castShadow>
-        <meshStandardMaterial color="#FFFFFF" roughness={0.62} />
+        <meshStandardMaterial color="#EAE1D8" roughness={0.88} />
       </RoundedBox>
       <RoundedBox args={[WALL_T + 0.04, 0.05, ROOM + WALL_T + 0.04]} radius={0.024} position={[-HALF - WALL_T / 2, WALL_H + 0.02, -0.11]} castShadow>
-        <meshStandardMaterial color="#FFFFFF" roughness={0.62} />
+        <meshStandardMaterial color="#EAE1D8" roughness={0.88} />
       </RoundedBox>
       <RoundedBox args={[WALL_T + 0.04, WALL_H + 0.04, 0.05]} radius={0.024} position={[-HALF - WALL_T / 2, WALL_H / 2, HALF + 0.01]} castShadow>
-        <meshStandardMaterial color="#FFFFFF" roughness={0.62} />
+        <meshStandardMaterial color="#EAE1D8" roughness={0.88} />
       </RoundedBox>
       <RoundedBox args={[0.05, WALL_H + 0.04, WALL_T + 0.04]} radius={0.024} position={[HALF + 0.01, WALL_H / 2, -HALF - WALL_T / 2]} castShadow>
-        <meshStandardMaterial color="#FFFFFF" roughness={0.62} />
+        <meshStandardMaterial color="#EAE1D8" roughness={0.88} />
       </RoundedBox>
       <RoundedBox args={[ROOM, 0.15, 0.055]} radius={0.02} position={[0, 0.075, -HALF + 0.027]} receiveShadow>
-        <meshStandardMaterial color="#FFFFFF" roughness={0.6} />
+        <meshStandardMaterial color="#E5DACD" roughness={0.85} />
       </RoundedBox>
       <RoundedBox args={[ROOM, 0.022, 0.075]} radius={0.01} position={[0, 0.16, -HALF + 0.035]} receiveShadow>
-        <meshStandardMaterial color="#F7EEF8" roughness={0.6} />
+        <meshStandardMaterial color="#DED1C4" roughness={0.85} />
       </RoundedBox>
       <RoundedBox args={[0.055, 0.15, ROOM]} radius={0.02} position={[-HALF + 0.027, 0.075, 0]} receiveShadow>
-        <meshStandardMaterial color="#FFFFFF" roughness={0.6} />
+        <meshStandardMaterial color="#E5DACD" roughness={0.85} />
       </RoundedBox>
       <RoundedBox args={[0.075, 0.022, ROOM]} radius={0.01} position={[-HALF + 0.035, 0.16, 0]} receiveShadow>
-        <meshStandardMaterial color="#F7EEF8" roughness={0.6} />
+        <meshStandardMaterial color="#DED1C4" roughness={0.85} />
       </RoundedBox>
 
       {/* Haz de sol pintado, entrando desde la ventana hacia el piso */}

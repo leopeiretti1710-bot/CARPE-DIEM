@@ -5,7 +5,7 @@ import { RoundedBox } from '@react-three/drei';
 import * as THREE from 'three';
 import { useLibraryStore, BOOKS_PER_SHELF, SHELF_COUNT, positionFromSlot, slotFromPosition } from '../../../store/useLibraryStore';
 import { useRoomStore } from '../../../store/useRoomStore';
-import { DEMO_BOOKS, FACE_FIELDS, type BookFace, type LibraryBook } from '../../../data/library';
+import { FACE_FIELDS, type BookFace, type LibraryBook } from '../../../data/library';
 import { makeTexture, roundedRect } from '../../../lib/canvas';
 import { useReducedMotion } from '../../../lib/motion';
 import { tintColor } from '../../../lib/variantColor';
@@ -347,7 +347,7 @@ function BookMesh({
   );
 }
 
-function ShelfFrame({ ghost, valid, colorVariant }: { ghost?: boolean; valid?: boolean; colorVariant?: string }) {
+function ShelfFrame({ ghost, valid, colorVariant, night }: { ghost?: boolean; valid?: boolean; colorVariant?: string; night?: boolean }) {
   const wood = ghost ? (valid ? '#D8F2D8' : '#F2CFCF') : tintColor('#C79F80', colorVariant);
   const woodDark = ghost ? (valid ? '#C5E6C5' : '#E6BDBD') : tintColor('#A97858', colorVariant);
   const inner = ghost ? (valid ? '#E9F7E9' : '#F8E7E7') : tintColor('#DDB893', colorVariant, 0.32);
@@ -383,6 +383,16 @@ function ShelfFrame({ ghost, valid, colorVariant }: { ghost?: boolean; valid?: b
           <meshStandardMaterial color={woodDark} roughness={0.7} />
         </mesh>
       ))}
+      {/* Tira LED cálida solo en Noche: hace resaltar los libros sin aclarar todo el cuarto. */}
+      {night && [0.89, 1.43].map((y) => (
+        <group key={y} position={[0, y, 0.14]} raycast={noRaycast}>
+          <mesh position={[0, -0.006, 0]}>
+            <boxGeometry args={[1.6, 0.008, 0.012]} />
+            <meshBasicMaterial color="#FFD3A1" transparent opacity={0.85} />
+          </mesh>
+          <pointLight color="#FFD3A1" intensity={1.1} distance={1.7} decay={2} position={[0, -0.07, 0.08]} />
+        </group>
+      ))}
     </group>
   );
 }
@@ -391,6 +401,7 @@ export function LibraryShelfModel({ ghost = false, valid = true, colorVariant }:
   const books = useLibraryStore((s) => s.books);
   const moveBookToSlot = useLibraryStore((s) => s.moveBookToSlot);
   const focusMode = useRoomStore((s) => s.focusMode);
+  const night = useRoomStore((s) => s.lightTheme) === 'noche';
   const camera = useThree((s) => s.camera);
   const raycaster = useThree((s) => s.raycaster);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
@@ -406,8 +417,8 @@ export function LibraryShelfModel({ ghost = false, valid = true, colorVariant }:
   const slotTextures = getSlotTextures();
 
   const shelfBooks = useMemo(() => {
-    const source = books.length > 0 ? books : DEMO_BOOKS;
-    return [...source].sort((a, b) => (a.shelf_position ?? 0) - (b.shelf_position ?? 0)).slice(0, SHELF_COUNT * BOOKS_PER_SHELF);
+    // Sin fallback a DEMO_BOOKS: un estante vacío se queda vacío tras eliminar todos los libros.
+    return [...books].sort((a, b) => (a.shelf_position ?? 0) - (b.shelf_position ?? 0)).slice(0, SHELF_COUNT * BOOKS_PER_SHELF);
   }, [books]);
 
   const occupied = useMemo(() => {
@@ -508,7 +519,7 @@ export function LibraryShelfModel({ ghost = false, valid = true, colorVariant }:
       onPointerUp={() => { if (draggingId) void finishDrag(false); }}
       onPointerLeave={() => { if (draggingId) void finishDrag(true); }}
     >
-      <ShelfFrame ghost={ghost} valid={valid} colorVariant={colorVariant} />
+      <ShelfFrame ghost={ghost} valid={valid} colorVariant={colorVariant} night={night && !ghost} />
 
       {/* target slot highlight */}
       {draggingId && targetSlot && (

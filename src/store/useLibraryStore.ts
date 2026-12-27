@@ -101,6 +101,8 @@ type LibraryState = {
   signedIn: boolean;
   error: string | null;
   notice: string | null;
+  deleteError: string | null;
+  clearDeleteError: () => void;
   identifyingBookId: string | null;
   lastIdentification: Record<string, IdentifyBookResult | undefined>;
   syncFromCloud: () => Promise<void>;
@@ -188,9 +190,9 @@ function getNextFreeShelfPosition(books: LibraryBook[]): number {
 }
 export const useLibraryStore = create<LibraryState>((set, get) => ({
   books: (() => {
-    // Sin sesión y sin libros guardados mostramos la única fuente demo.
+    // Un array vacío guardado es estado explícito: el usuario borró todos los libros y no reviven los demo.
     const stored = readLocal<LibraryBook[] | null>(BOOKS_KEY, null);
-    const source = Array.isArray(stored) && stored.length > 0 ? stored : DEMO_BOOKS;
+    const source = Array.isArray(stored) ? stored : DEMO_BOOKS;
     return source.map(normalizeBookSlot);
   })(),
   highlights: readLocal<BookHighlight[]>(HIGHLIGHTS_KEY, []),
@@ -201,6 +203,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
   userId: typeof window === 'undefined' ? 'local' : localUserId(),
   signedIn: false,
   error: null,
+  deleteError: null,
   notice: supabaseConfigured
     ? null
     : 'Sin conexi?n a Supabase: tus libros se guardan solo en este dispositivo.',
@@ -208,6 +211,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
   lastIdentification: {},
 
   setNotice: (notice) => set({ notice }),
+  clearDeleteError: () => set({ deleteError: null }),
 
   identifyBook: async (bookId, blob, face) => {
     const book = get().books.find((b) => b.id === bookId);
@@ -508,29 +512,45 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
   },
 
   deleteBook: async (id) => {
-    const sb = getSupabase();
-    const remoteId = await getCurrentUserId();
+    // Local-first: el libro desaparece al instante del estado y localStorage (incluso si queda en 0).
     const book = get().books.find((item) => item.id === id);
-    if (book) {
-      for (const face of Object.keys(FACE_FIELDS) as BookFace[]) {
-        const path = book[FACE_FIELDS[face]] as string | null;
-        if (path && !path.startsWith('local://')) {
-          if (sb && remoteId) { try { await removeBookAsset(path); } catch { /* best-effort */ } }
-        }
-      }
-    }
-    if (sb && remoteId) {
-      try { await sb.from('books').delete().eq('id', id).eq('user_id', remoteId); } catch { /* best-effort */ }
-    }
-    remoteSyncedBooks.delete(id);
     const books = get().books.filter((item) => item.id !== id);
     const highlights = get().highlights.filter((item) => item.book_id !== id);
     const urls = { ...get().faceUrls };
-    for (const key of Object.keys(urls)) if (key.startsWith(`${id}:`)) delete urls[key];
-    set({ books, highlights, faceUrls: urls });
+    for (const key of Object.keys(urls)) {
+      if (key.startsWith(`${id}:`)) {
+        if (urls[key].startsWith('blob:')) URL.revokeObjectURL(urls[key]);
+        delete urls[key];
+      }
+    }
+    remoteSyncedBooks.delete(id);
+    pendingRemoteBooks.delete(id);
+    set({ books, highlights, faceUrls: urls, deleteError: null });
     writeLocal(BOOKS_KEY, books);
     writeLocal(HIGHLIGHTS_KEY, highlights);
     writeLocal(FACE_URLS_KEY, urls);
+
+    // Remoto en segundo plano: solo con sesión activa y un UUID real (nunca IDs demo/locales).
+    void (async () => {
+      const sb = getSupabase();
+      if (!sb) return;
+      const remoteId = await getCurrentUserId();
+      if (!remoteId) return;
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return;
+      try {
+        if (book) {
+          for (const face of Object.keys(FACE_FIELDS) as BookFace[]) {
+            const path = book[FACE_FIELDS[face]] as string | null;
+            if (path && !path.startsWith('local://')) await removeBookAsset(path);
+          }
+        }
+        const { error } = await sb.from('books').delete().eq('id', id).eq('user_id', remoteId);
+        if (error) throw error;
+      } catch (err) {
+        const detail = err instanceof Error ? err.message : 'error de conexión';
+        set({ deleteError: `No se pudo borrar el libro de la nube (${detail}). Se eliminó de este dispositivo; intentá de nuevo más tarde.` });
+      }
+    })();
   },
 
   addHighlight: async (input) => {
