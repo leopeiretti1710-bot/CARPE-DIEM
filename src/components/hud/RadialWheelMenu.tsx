@@ -303,10 +303,13 @@ export function RadialWheelMenu({ onOpenLibrary, onOpenCalendar, onOpenAccount, 
     }
   }
 
-  const ringRadius = 92;
-  const center = 140;
+  // En PC el dial se achica y se ancla a la esquina inferior derecha para no tapar
+  // ni el último estante de la biblioteca ni las filas finales del calendario.
+  const compact = !isMobile && (open || focusMode !== 'none');
+  const ringRadius = compact ? 72 : 92;
+  const center = compact ? 112 : 140;
   const size = center * 2;
-  const itemSize = 64;
+  const itemSize = compact ? 54 : 64;
   const count = Math.max(1, visible.length);
   const step = 360 / count;
 
@@ -395,9 +398,12 @@ export function RadialWheelMenu({ onOpenLibrary, onOpenCalendar, onOpenAccount, 
           />
         )
       ) : (
-      <div className="pointer-events-none absolute bottom-3 left-1/2 z-40 -translate-x-1/2 sm:bottom-5" style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}>
+      <div
+        className="pointer-events-none absolute bottom-4 right-4 z-40 flex flex-col items-end sm:bottom-5 sm:right-5"
+        style={{ paddingBottom: 'env(safe-area-inset-bottom)', paddingRight: 'env(safe-area-inset-right)' }}
+      >
         {showDial && (
-          <div className="pointer-events-auto mb-3 flex flex-col items-center gap-2">
+          <div className="pointer-events-auto mb-3 flex flex-col items-end gap-2">
             {title !== 'Menú' && (
               <div
                 className="max-w-[240px] rounded-full px-4 py-2 shadow-lg backdrop-blur-xl"

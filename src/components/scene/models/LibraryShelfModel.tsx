@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ThreeEvent } from '@react-three/fiber';
 import { useFrame, useThree } from '@react-three/fiber';
 import { RoundedBox } from '@react-three/drei';
@@ -32,6 +32,9 @@ type Props = {
 
 const BOOK_REST_GAP = 0.004;
 const BOOK_Z = 0.05;
+const LONG_PRESS_MS = 350;
+const TAP_MAX_MS = 300;
+const DRAG_SCALE = 1.05;
 const noRaycast = () => {};
 
 /** Captura el puntero en el sistema de eventos de R3F (no solo en el canvas DOM). */
@@ -180,7 +183,7 @@ function BookMesh({
     g.position.z += (targetZ - g.position.z) * k;
     const tilt = THREE.MathUtils.degToRad(dragging ? (dragOffset?.[3] ?? 0) : (book.tilt_deg ?? 0));
     g.rotation.z += (tilt - g.rotation.z) * k;
-    const s = dragging ? 1.04 : 1;
+    const s = dragging ? DRAG_SCALE : 1;
     g.scale.setScalar(THREE.MathUtils.damp(g.scale.x, s, 14, delta));
   });
 
@@ -217,7 +220,7 @@ function BookMesh({
       try { navigator.vibrate?.(18); } catch { /* noop */ }
       onDragStart(book, e);
       clearLongPress();
-    }, 320);
+    }, LONG_PRESS_MS);
   };
 
   const handlePointerMove = (e: ThreeEvent<PointerEvent>) => {
@@ -234,7 +237,7 @@ function BookMesh({
     const wasMoved = movedRef.current;
     clearLongPress();
     downRef.current = null;
-    if (!wasMoved && elapsed < 320 && !dragging) {
+    if (!wasMoved && elapsed < TAP_MAX_MS && !dragging) {
       e.stopPropagation();
       onClickBook(book);
     }
@@ -470,6 +473,7 @@ export function LibraryShelfModel({ ghost = false, valid = true, colorVariant, b
   const night = useRoomStore((s) => s.lightTheme) === 'noche';
   const camera = useThree((s) => s.camera);
   const raycaster = useThree((s) => s.raycaster);
+  const gl = useThree((s) => s.gl);
   const style = SHELF_STYLES[styleId];
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [draggingId, setDraggingId] = useState<string | null>(null);
@@ -478,6 +482,7 @@ export function LibraryShelfModel({ ghost = false, valid = true, colorVariant, b
   const groupRef = useRef<THREE.Group>(null);
   const dragPlane = useMemo(() => new THREE.Plane(new THREE.Vector3(0, 0, 1), 0), []);
   const planeHit = useMemo(() => new THREE.Vector3(), []);
+  const ndc = useMemo(() => new THREE.Vector2(), []);
   const dragStartWorld = useRef<THREE.Vector3 | null>(null);
   const lastDeltaX = useRef(0);
 
@@ -507,10 +512,14 @@ export function LibraryShelfModel({ ghost = false, valid = true, colorVariant, b
     setDragTarget({ shelf: layout.zone.shelf, x: layout.x, tilt: 0 });
   };
 
-  const handlePointerMove = (e: ThreeEvent<PointerEvent>) => {
+  // Escuchamos pointermove a nivel de ventana: mouse y touch siguen al libro aunque
+  // el dedo o cursor salga del estante o del canvas durante el arrastre.
+  const handleDragMove = useCallback((clientX: number, clientY: number) => {
     if (!draggingId || !dragStartWorld.current || !groupRef.current) return;
-    e.stopPropagation();
-    raycaster.setFromCamera(e.pointer, camera);
+    const rect = gl.domElement.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    ndc.set(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
+    raycaster.setFromCamera(ndc, camera);
     if (!raycaster.ray.intersectPlane(dragPlane, planeHit)) return;
     const deltaWorld = planeHit.clone().sub(dragStartWorld.current);
     const inv = groupRef.current.getWorldQuaternion(new THREE.Quaternion()).invert();
@@ -537,7 +546,7 @@ export function LibraryShelfModel({ ghost = false, valid = true, colorVariant, b
     const restY = level.y + h / 2 + BOOK_REST_GAP;
     setDragOffset([x - layout.x, restY - layout.y, 0.14, tilt]);
     setDragTarget({ shelf: zone.shelf, x, tilt });
-  };
+  }, [draggingId, books, style, gl, ndc, raycaster, camera, dragPlane, planeHit]);
 
   const finishDrag = async (cancelled = false) => {
     const bookId = draggingId;
@@ -556,15 +565,21 @@ export function LibraryShelfModel({ ghost = false, valid = true, colorVariant, b
   finishRef.current = finishDrag;
   useEffect(() => {
     if (!draggingId) return;
+    const onMove = (e: PointerEvent) => handleDragMove(e.clientX, e.clientY);
     const onUp = () => { void finishRef.current(false); };
     const onCancel = () => { void finishRef.current(true); };
+    const prevTouchAction = document.body.style.touchAction;
+    document.body.style.touchAction = 'none';
+    window.addEventListener('pointermove', onMove, { passive: true });
     window.addEventListener('pointerup', onUp);
     window.addEventListener('pointercancel', onCancel);
     return () => {
+      document.body.style.touchAction = prevTouchAction;
+      window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onCancel);
     };
-  }, [draggingId]);
+  }, [draggingId, handleDragMove]);
 
   const onDoubleClickZone = async (e: ThreeEvent<MouseEvent>, zone: BookZone) => {
     if (ghost || focusMode !== 'biblioteca') return;
@@ -579,7 +594,6 @@ export function LibraryShelfModel({ ghost = false, valid = true, colorVariant, b
     <group
       ref={groupRef}
       position={[0, 0, -0.04]}
-      onPointerMove={handlePointerMove}
     >
       <ShelfFrame
         style={style}
@@ -609,6 +623,20 @@ export function LibraryShelfModel({ ghost = false, valid = true, colorVariant, b
           </mesh>
         )),
       )}
+
+      {/* Feedback visual del destino (estante + posición horizontal) mientras se arrastra. */}
+      {!ghost && dragTarget && (() => {
+        const level = style.levels.find((l) => l.shelf === dragTarget.shelf);
+        const draggingBook = books.find((b) => b.id === draggingId);
+        if (!level || !draggingBook) return null;
+        const [, h] = sizeFor(draggingBook);
+        return (
+          <mesh raycast={noRaycast} position={[dragTarget.x, level.y + h / 2 + BOOK_REST_GAP, 0.07]}>
+            <boxGeometry args={[bookHalfWidth(draggingBook) * 2 + 0.02, h + 0.02, 0.012]} />
+            <meshBasicMaterial color="#9FE7D8" transparent opacity={0.28} depthWrite={false} />
+          </mesh>
+        );
+      })()}
 
       {books.map((book) => (
         <BookMesh

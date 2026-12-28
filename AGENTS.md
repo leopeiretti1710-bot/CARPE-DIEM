@@ -8,6 +8,8 @@
 - Usar únicamente herramientas nativas de archivo/edición y comandos de Node/npm.
 - Antes de instalar o actualizar librerías 3D, verificar la versión de React en `package.json` y asegurar compatibilidad de peer dependencies entre `react`, `@react-three/fiber` y `@react-three/drei`.
 - Toda la interfaz y textos visibles van en español.
+- Cero archivos temporales en el repo: no crear `.tmp-*`, `tmp-smoke-*`, scripts de prueba, capturas, logs ni respaldos; tampoco borrar archivos previos sin permiso.
+- Ante un problema (no compila, no se encuentra lo buscado, ambigüedad o error que no se resuelve en 2 intentos), frenar y avisar con archivo, línea, qué pasó y qué decisión hace falta; no seguir probando en silencio ni crear archivos para depurar.
 - Al final de cada fase, correr `npm run build` y corregir cualquier error antes de dar por cerrado el paso.
 
 ## Alcance por fases

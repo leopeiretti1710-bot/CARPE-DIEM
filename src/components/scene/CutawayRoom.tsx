@@ -185,17 +185,17 @@ export function CutawayRoom() {
   return (
     <group>
       {/* Losa con volumen de diorama en doble tono, siempre por debajo de Y=0 (sin z-fighting). */}
-      <RoundedBox args={[ROOM + 0.06, 0.19, ROOM + 0.06]} radius={0.055} smoothness={4} position={[0, -0.105, 0]} receiveShadow raycast={noRaycast}>
+      <RoundedBox args={[ROOM + 0.06, 0.19, ROOM + 0.06]} radius={0.055} smoothness={4} position={[0, -0.105, 0]} raycast={noRaycast}>
         <meshStandardMaterial color="#B98A6C" roughness={0.92} />
       </RoundedBox>
-      <RoundedBox args={[ROOM - 0.1, 0.06, ROOM - 0.1]} radius={0.03} smoothness={4} position={[0, -0.23, 0]} receiveShadow raycast={noRaycast}>
+      <RoundedBox args={[ROOM - 0.1, 0.06, ROOM - 0.1]} radius={0.03} smoothness={4} position={[0, -0.23, 0]} raycast={noRaycast}>
         <meshStandardMaterial color="#93654C" roughness={0.94} />
       </RoundedBox>
       {/* Una sola superficie texturizada en Y=0. */}
       <mesh
         rotation={[-Math.PI / 2, 0, 0]}
         position={[0, 0, 0]}
-        receiveShadow
+       
         onPointerMove={handleFloorPointerMove}
         onClick={handleFloorClick}
       >
@@ -209,8 +209,8 @@ export function CutawayRoom() {
         radius={0.035}
         smoothness={4}
         position={[-0.11, WALL_H / 2, -HALF - WALL_T / 2]}
-        castShadow
-        receiveShadow
+       
+       
         onUpdate={fixWallUVs}
       >
         <meshStandardMaterial map={backTexture} color="#FFFFFF" roughness={0.96} />
@@ -220,8 +220,8 @@ export function CutawayRoom() {
         radius={0.035}
         smoothness={4}
         position={[-HALF - WALL_T / 2, WALL_H / 2, -0.11]}
-        castShadow
-        receiveShadow
+       
+       
         onUpdate={fixWallUVs}
       >
         <meshStandardMaterial map={leftTexture} color="#FFFFFF" roughness={0.96} />
@@ -233,44 +233,31 @@ export function CutawayRoom() {
       />
 
       {/* Moldura superior y zócalos mate (sin brillo encandilante en Noche) */}
-      <RoundedBox args={[ROOM + WALL_T + 0.04, 0.05, WALL_T + 0.04]} radius={0.024} position={[-0.11, WALL_H + 0.02, -HALF - WALL_T / 2]} castShadow>
+      <RoundedBox args={[ROOM + WALL_T + 0.04, 0.05, WALL_T + 0.04]} radius={0.024} position={[-0.11, WALL_H + 0.02, -HALF - WALL_T / 2]}>
         <meshStandardMaterial color="#EAE1D8" roughness={0.88} />
       </RoundedBox>
-      <RoundedBox args={[WALL_T + 0.04, 0.05, ROOM + WALL_T + 0.04]} radius={0.024} position={[-HALF - WALL_T / 2, WALL_H + 0.02, -0.11]} castShadow>
+      <RoundedBox args={[WALL_T + 0.04, 0.05, ROOM + WALL_T + 0.04]} radius={0.024} position={[-HALF - WALL_T / 2, WALL_H + 0.02, -0.11]}>
         <meshStandardMaterial color="#EAE1D8" roughness={0.88} />
       </RoundedBox>
-      <RoundedBox args={[WALL_T + 0.04, WALL_H + 0.04, 0.05]} radius={0.024} position={[-HALF - WALL_T / 2, WALL_H / 2, HALF + 0.01]} castShadow>
+      <RoundedBox args={[WALL_T + 0.04, WALL_H + 0.04, 0.05]} radius={0.024} position={[-HALF - WALL_T / 2, WALL_H / 2, HALF + 0.01]}>
         <meshStandardMaterial color="#EAE1D8" roughness={0.88} />
       </RoundedBox>
-      <RoundedBox args={[0.05, WALL_H + 0.04, WALL_T + 0.04]} radius={0.024} position={[HALF + 0.01, WALL_H / 2, -HALF - WALL_T / 2]} castShadow>
+      <RoundedBox args={[0.05, WALL_H + 0.04, WALL_T + 0.04]} radius={0.024} position={[HALF + 0.01, WALL_H / 2, -HALF - WALL_T / 2]}>
         <meshStandardMaterial color="#EAE1D8" roughness={0.88} />
       </RoundedBox>
-      <RoundedBox args={[ROOM, 0.15, 0.055]} radius={0.02} position={[0, 0.075, -HALF + 0.027]} receiveShadow>
+      <RoundedBox args={[ROOM, 0.15, 0.055]} radius={0.02} position={[0, 0.075, -HALF + 0.027]}>
         <meshStandardMaterial color="#E5DACD" roughness={0.85} />
       </RoundedBox>
-      <RoundedBox args={[ROOM, 0.022, 0.075]} radius={0.01} position={[0, 0.16, -HALF + 0.035]} receiveShadow>
+      <RoundedBox args={[ROOM, 0.022, 0.075]} radius={0.01} position={[0, 0.16, -HALF + 0.035]}>
         <meshStandardMaterial color="#DED1C4" roughness={0.85} />
       </RoundedBox>
-      <RoundedBox args={[0.055, 0.15, ROOM]} radius={0.02} position={[-HALF + 0.027, 0.075, 0]} receiveShadow>
+      <RoundedBox args={[0.055, 0.15, ROOM]} radius={0.02} position={[-HALF + 0.027, 0.075, 0]}>
         <meshStandardMaterial color="#E5DACD" roughness={0.85} />
       </RoundedBox>
-      <RoundedBox args={[0.075, 0.022, ROOM]} radius={0.01} position={[-HALF + 0.035, 0.16, 0]} receiveShadow>
+      <RoundedBox args={[0.075, 0.022, ROOM]} radius={0.01} position={[-HALF + 0.035, 0.16, 0]}>
         <meshStandardMaterial color="#DED1C4" roughness={0.85} />
       </RoundedBox>
 
-      {/* Haz de sol pintado, entrando desde la ventana hacia el piso */}
-      {theme !== 'noche' && (
-        <mesh position={[-0.95, 0.014, 1.05]} rotation={[-Math.PI / 2, 0, 0.42]} raycast={noRaycast}>
-          <planeGeometry args={[1.9, 2.7]} />
-          <meshBasicMaterial
-            color={theme === 'tarde' ? '#FFD19A' : '#FFE9BE'}
-            transparent
-            opacity={theme === 'tarde' ? 0.2 : 0.13}
-            depthWrite={false}
-            toneMapped={false}
-          />
-        </mesh>
-      )}
       <FloatingMotes theme={theme} />
 
       {mode === 'editar' && (

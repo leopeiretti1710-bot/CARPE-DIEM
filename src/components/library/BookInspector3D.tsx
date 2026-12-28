@@ -1,5 +1,5 @@
-﻿import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Canvas, useFrame } from '@react-three/fiber';
+﻿import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import type { ThreeEvent } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
 import * as THREE from 'three';
@@ -188,13 +188,11 @@ function BookRig({
   const enterStart = useRef<number | null>(null);
   const targetQuat = useRef(new THREE.Quaternion());
   const current = useRef(new THREE.Quaternion());
+  const faceQuat = useMemo(() => new THREE.Quaternion(), []);
+  const frontQuat = useMemo(() => new THREE.Quaternion(), []);
   const drag = useRef({ active: false, pointerId: -1, x: 0, y: 0, vx: 0, vy: 0, rx: 0, ry: 0 });
   const dragQuat = useMemo(() => new THREE.Quaternion(), []);
   const dragEuler = useMemo(() => new THREE.Euler(), []);
-
-  useEffect(() => {
-    targetQuat.current.setFromEuler(new THREE.Euler(...ROTATIONS[activeFace]));
-  }, [activeFace]);
 
   useEffect(() => {
     let cancelled = false;
@@ -271,18 +269,21 @@ function BookRig({
       d.vx *= decay;
       d.vy *= decay;
     }
+    const t = THREE.MathUtils.clamp(openAmount, 0, 1);
+    // Al abrir, la rotación de cara se lleva suavemente a 0 para que el pliego quede de frente.
+    faceQuat.setFromEuler(new THREE.Euler(...ROTATIONS[activeFace]));
+    targetQuat.current.copy(faceQuat).slerp(frontQuat, t);
     current.current.slerp(targetQuat.current, 1 - Math.exp(-delta * 6));
-    dragEuler.set(d.rx, d.ry, 0);
+    dragEuler.set(d.rx * (1 - t), d.ry * (1 - t), 0);
     dragQuat.setFromEuler(dragEuler);
     g.quaternion.copy(current.current).multiply(dragQuat);
 
-    const t = THREE.MathUtils.clamp(openAmount, 0, 1);
     if (closed.current) closed.current.visible = t < 0.92;
     if (spread.current) {
       spread.current.visible = t > 0.04;
       const s = 0.88 + 0.12 * t;
       spread.current.scale.setScalar(s);
-      spread.current.position.y = (1 - t) * -0.08;
+      spread.current.position.y = (1 - t) * -0.08 + t * 0.05;
     }
   });
 
@@ -334,8 +335,8 @@ function BookRig({
   };
 
   const closedArgs: [number, number, number] = showCover ? [bd, bh, bw] : [bw, bh, bd];
-  // Cada hoja abierta mide el ancho de la tapa física (bw), no el grosor del lomo (bd).
-  const pageW = bw * 0.96;
+  // Cada hoja abierta mide el ancho completo de la tapa (bd), no el grosor del lomo (bw).
+  const pageW = bd * 0.96;
   const pageH = bh * 0.94;
   const halfX = pageW / 2 + 0.008;
 
@@ -350,7 +351,7 @@ function BookRig({
     >
       {/* Libro cerrado: mismas medidas, materiales y orientación que en el estante. */}
       <group ref={closed} name="closedBook">
-        <mesh castShadow receiveShadow>
+        <mesh>
           <boxGeometry args={closedArgs} />
           <meshStandardMaterial attach="material-0" color={palette.dark} roughness={0.78} map={showCover ? spineMat : edgeMat ?? coverMat} />
           <meshStandardMaterial attach="material-1" color={palette.dark} roughness={0.78} map={edgeMat ?? coverMat} />
@@ -363,32 +364,32 @@ function BookRig({
 
       {/* Spread abierto: tapas del mismo color/textura, dos bloques crema, spineBridge y exactamente dos hojas en Z escalonado. */}
       <group ref={spread} name="openSpread" visible={false}>
-        <mesh name="leftCover" position={[-halfX, 0, -0.005]} castShadow receiveShadow>
+        <mesh name="leftCover" position={[-halfX, 0, -0.005]}>
           <boxGeometry args={[pageW + 0.03, bh + 0.02, 0.01]} />
           {mat('back_cover', palette.dark)}
         </mesh>
-        <mesh name="rightCover" position={[halfX, 0, 0.001]} castShadow receiveShadow>
+        <mesh name="rightCover" position={[halfX, 0, 0.001]}>
           <boxGeometry args={[pageW + 0.03, bh + 0.02, 0.01]} />
           {mat('cover', palette.main)}
         </mesh>
-        <mesh name="spineBridge" position={[0, 0, 0.005]} castShadow>
+        <mesh name="spineBridge" position={[0, 0, 0.005]}>
           <boxGeometry args={[0.036, pageH, 0.014]} />
           <meshStandardMaterial color={palette.dark} roughness={0.78} map={spineMat} />
         </mesh>
         {/* Bloques de papel crema, con Z estrictamente escalonados. */}
-        <mesh name="leftPaperBlock" position={[-halfX, 0, 0.014]} castShadow receiveShadow>
+        <mesh name="leftPaperBlock" position={[-halfX, 0, 0.014]}>
           <boxGeometry args={[pageW, pageH, 0.02]} />
           <meshStandardMaterial color="#F3E9D8" roughness={0.96} />
         </mesh>
-        <mesh name="rightPaperBlock" position={[halfX, 0, 0.02]} castShadow receiveShadow>
+        <mesh name="rightPaperBlock" position={[halfX, 0, 0.02]}>
           <boxGeometry args={[pageW, pageH, 0.02]} />
           <meshStandardMaterial color="#F6EDE0" roughness={0.96} />
         </mesh>
-        <mesh name="leftPageMesh" position={[-halfX, 0, 0.038]} rotation={[0, -0.03, 0]} receiveShadow>
+        <mesh name="leftPageMesh" position={[-halfX, 0, 0.038]}>
           <planeGeometry args={[pageW - 0.016, pageH - 0.016]} />
           <meshStandardMaterial color="#FFFFFF" map={leftPageTexture} roughness={0.96} />
         </mesh>
-        <mesh name="rightPageMesh" position={[halfX, 0, 0.048]} rotation={[0, 0.03, 0]} receiveShadow>
+        <mesh name="rightPageMesh" position={[halfX, 0, 0.048]}>
           <planeGeometry args={[pageW - 0.016, pageH - 0.016]} />
           <meshStandardMaterial color="#FFFFFF" map={rightPageTexture} roughness={0.96} />
         </mesh>
@@ -399,6 +400,57 @@ function BookRig({
       </group>
     </group>
   );
+}
+
+/** Encuadre del doble pliego abierto calculado por FOV y aspecto, sin dejarlo de costado. */
+function BookCameraRig({ openAmount, spreadSize, controlsRef }: {
+  openAmount: number;
+  spreadSize: [number, number];
+  controlsRef: RefObject<any>;
+}) {
+  const { camera, size } = useThree();
+  const transition = useRef<{
+    start: number;
+    from: THREE.Vector3;
+    to: THREE.Vector3;
+    targetFrom: THREE.Vector3;
+    targetTo: THREE.Vector3;
+  } | null>(null);
+
+  useEffect(() => {
+    const persp = camera as THREE.PerspectiveCamera;
+    const aspect = size.width / Math.max(1, size.height);
+    const tanV = Math.tan(THREE.MathUtils.degToRad(persp.fov) / 2);
+    const isOpen = openAmount > 0.5;
+    const [spreadW, spreadH] = spreadSize;
+    const fit = Math.max((spreadH / 2) / tanV, (spreadW / 2) / (tanV * aspect));
+    const dist = isOpen ? THREE.MathUtils.clamp(fit * 1.55, 2.2, 4.6) : 3.3;
+    const controls = controlsRef.current;
+    transition.current = {
+      start: performance.now(),
+      from: camera.position.clone(),
+      to: new THREE.Vector3(0, isOpen ? 0.06 : 0.12, dist),
+      targetFrom: controls ? controls.target.clone() : new THREE.Vector3(),
+      targetTo: new THREE.Vector3(0, isOpen ? 0.04 : 0, 0),
+    };
+  }, [openAmount, spreadSize, camera, size.width, size.height, controlsRef]);
+
+  useFrame(() => {
+    const tr = transition.current;
+    if (!tr) return;
+    const p = Math.min(1, (performance.now() - tr.start) / 360);
+    const ease = 1 - Math.pow(1 - p, 3);
+    camera.position.lerpVectors(tr.from, tr.to, ease);
+    if (controlsRef.current) {
+      controlsRef.current.target.lerpVectors(tr.targetFrom, tr.targetTo, ease);
+      controlsRef.current.update();
+    } else {
+      camera.lookAt(tr.targetTo);
+    }
+    if (p >= 1) transition.current = null;
+  });
+
+  return null;
 }
 
 function Stars({ value, onChange }: { value: number | null; onChange: (n: number | null) => void }) {
@@ -442,6 +494,12 @@ export function BookInspector3D({ book, onClose, onScanFace }: Props) {
   const [draft, setDraft] = useState({ pageNumber: '', pageEnd: '', excerpt: '', observation: '' });
   const draftRef = useRef({ pageNumber: '', pageEnd: '', excerpt: '', observation: '' });
   const [imgErrors, setImgErrors] = useState<Record<string, boolean>>({});
+  const controlsRef = useRef<any>(null);
+  const spreadSize = useMemo<[number, number]>(() => {
+    const [, h, d] = sizeFor(book);
+    const pageW = d * INSPECTOR_SCALE * 0.96;
+    return [pageW * 2 + 0.016, h * INSPECTOR_SCALE * 0.94 + 0.02];
+  }, [book]);
 
   useEffect(() => {
     setImgErrors({}); setConfirmDelete(false); setConfirmRemoveFace(false); setDeleteError(null);
@@ -537,9 +595,8 @@ export function BookInspector3D({ book, onClose, onScanFace }: Props) {
     : isFaces ? 'min(40dvh, 410px)' : 'min(56dvh, 600px)';
 
   return (
-    <div className="fixed inset-0 z-[80] flex flex-col bg-[#2A201B]/30 backdrop-blur-[3px]" style={{ paddingTop: 'env(safe-area-inset-top)', paddingBottom: 'env(safe-area-inset-bottom)' }}>
-      <div className="relative min-h-0 flex-[1_1_58%]" style={{ background: 'radial-gradient(ellipse at 50% 35%, rgba(106,84,72,0.14) 0%, rgba(58,45,39,0.22) 55%, rgba(36,28,24,0.34) 100%)' }}>
-        <div className="absolute inset-0" style={{ background: 'linear-gradient(180deg, rgba(255,245,232,0.08), rgba(0,0,0,0) 35%, rgba(0,0,0,0.14))' }} />
+    <div className="fixed inset-0 z-[80] flex flex-col bg-white/10 backdrop-blur-[3px]" style={{ paddingTop: 'env(safe-area-inset-top)', paddingBottom: 'env(safe-area-inset-bottom)' }}>
+      <div className="relative min-h-0 flex-[1_1_58%]" style={{ background: 'radial-gradient(ellipse at 50% 38%, rgba(255,250,242,0.24) 0%, rgba(246,236,224,0.12) 60%, rgba(240,228,214,0.04) 100%)' }}>
         <div className="absolute left-4 top-4 z-10 flex items-center gap-2">
           <button type="button" onClick={onClose} className="flex h-11 w-11 items-center justify-center rounded-full bg-black/30 text-white backdrop-blur-md" aria-label="Cerrar inspector" title="Cerrar">
             <ChevronLeft size={22} />
@@ -570,12 +627,13 @@ export function BookInspector3D({ book, onClose, onScanFace }: Props) {
               onDoubleTap={() => setOpenAmount((v) => (v > 0.5 ? 0 : 1))}
               onDragStateChange={setRigDragging}
             />
-            <OrbitControls enablePan={false} enableRotate={!rigDragging} minDistance={2.2} maxDistance={4.8} />
+            <BookCameraRig openAmount={openAmount} spreadSize={spreadSize} controlsRef={controlsRef} />
+            <OrbitControls ref={controlsRef} enablePan={false} enableRotate={!rigDragging} minDistance={2.2} maxDistance={4.8} />
           </Canvas>
         </div>
       </div>
 
-      <div className="mx-auto flex w-full max-w-[520px] flex-[0_0_auto] flex-col rounded-t-[28px] border-t border-[#E7D7C8] bg-[#FAF4EC]/90 shadow-[0_-12px_40px_rgba(0,0,0,0.22)] backdrop-blur-xl" style={{ height: sheetH, minHeight: isFaces ? undefined : 'min(44dvh, 440px)', transition: 'height 220ms ease' }}>
+      <div className="mx-auto flex w-full max-w-[520px] flex-[0_0_auto] flex-col rounded-t-[28px] border-t border-[#E7D7C8] bg-[#FAF4EC]/90 shadow-[0_-8px_28px_rgba(90,70,55,0.10)] backdrop-blur-xl" style={{ height: sheetH, minHeight: isFaces ? undefined : 'min(44dvh, 440px)', transition: 'height 220ms ease' }}>
         <div className="flex items-center justify-center pt-2">
           <button type="button" className="h-1.5 w-12 rounded-full bg-[#D8CABB]" onClick={() => setExpanded((v) => !v)} aria-label={expanded ? 'Compactar panel' : 'Expandir panel'} />
         </div>

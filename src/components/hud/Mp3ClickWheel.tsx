@@ -78,7 +78,7 @@ function normalizeIndex(i: number, len: number) {
 export function Mp3ClickWheel({
   items,
   title,
-  side: _side,
+  side,
   open,
   forceOpen,
   canGoBack,
@@ -203,7 +203,9 @@ export function Mp3ClickWheel({
   };
 
   const isOpen = open || forceOpen;
-  const sidePos = { left: '50%', right: 'auto' as const, transform: 'translateX(-50%)' };
+  const sidePos = side === 'left'
+    ? { left: 'calc(12px + env(safe-area-inset-left))', right: 'auto' as const, transform: 'none' }
+    : { right: 'calc(12px + env(safe-area-inset-right))', left: 'auto' as const, transform: 'none' };
 
   const wheelSize = 148;
   const centerSize = 64;

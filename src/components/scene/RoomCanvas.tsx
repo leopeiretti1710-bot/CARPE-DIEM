@@ -1,6 +1,6 @@
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
-import { ContactShadows, OrbitControls } from '@react-three/drei';
+import { OrbitControls } from '@react-three/drei';
 import * as THREE from 'three';
 import { useRoomStore } from '../../store/useRoomStore';
 import { CATALOG_BY_ID } from '../../data/catalog';
@@ -13,8 +13,6 @@ type Props = {
   onOpenLibrary?: () => void;
   onOpenCalendar?: () => void;
 };
-
-const noRaycast = () => {};
 
 const BG_BY_THEME = {
   dia: { center: '#F3FAF8', mid: '#DCEDEA', edge: '#BFD6D1' },      // teal suave
@@ -57,15 +55,16 @@ function SceneBackground() {
 
 function Lights() {
   const theme = useRoomStore((s) => s.lightTheme);
+  // Luz difusa y pareja: sin sombras proyectadas ni reflejos duros sobre paredes, piso o papel.
   const config = (() => {
     switch (theme) {
       case 'tarde':
-        return { ambient: 0.42, hemiSky: '#FFF0DE', hemiGround: '#C49A8F', hemi: 0.56, dirColor: '#FFC47C', dirIntensity: 1.65, dirPos: [-5, 3.5, 2.5] as [number, number, number] };
+        return { ambient: 0.82, hemiSky: '#FFF2E4', hemiGround: '#D6B0A2', hemi: 0.62, dirColor: '#FFD6A8', dirIntensity: 0.38, dirPos: [-4, 5, 3] as [number, number, number] };
       case 'noche':
-        return { ambient: 0.58, hemiSky: '#B7CEFA', hemiGround: '#7A6B9A', hemi: 0.62, dirColor: '#B7CEFA', dirIntensity: 0.3, dirPos: [-3, 6.5, 4] as [number, number, number] };
+        return { ambient: 0.68, hemiSky: '#C4D6FA', hemiGround: '#8778A8', hemi: 0.6, dirColor: '#C6D6FA', dirIntensity: 0.18, dirPos: [-3, 6, 4] as [number, number, number] };
       case 'dia':
       default:
-        return { ambient: 0.52, hemiSky: '#FFF7FC', hemiGround: '#C7A9C9', hemi: 0.62, dirColor: '#FFF1DC', dirIntensity: 1.55, dirPos: [-4, 6, 4] as [number, number, number] };
+        return { ambient: 0.86, hemiSky: '#FFF9FC', hemiGround: '#D4BCD2', hemi: 0.66, dirColor: '#FFF6E8', dirIntensity: 0.36, dirPos: [-3, 6, 4] as [number, number, number] };
     }
   })();
 
@@ -73,26 +72,9 @@ function Lights() {
     <>
       <ambientLight intensity={config.ambient} />
       <hemisphereLight args={[config.hemiSky, config.hemiGround, config.hemi]} />
-      <directionalLight
-        position={config.dirPos}
-        intensity={config.dirIntensity}
-        color={config.dirColor}
-        castShadow
-        shadow-mapSize-width={2048}
-        shadow-mapSize-height={2048}
-        shadow-camera-near={0.5}
-        shadow-camera-far={20}
-        shadow-camera-left={-5}
-        shadow-camera-right={5}
-        shadow-camera-top={5}
-        shadow-camera-bottom={-5}
-        shadow-bias={theme === 'noche' ? -0.0006 : -0.0002}
-        shadow-normalBias={theme === 'noche' ? 0.045 : 0.02}
-        shadow-radius={theme === 'noche' ? 8 : 4}
-      />
-      {/* Relleno cálido sin sombras para que muebles y libros legibles no se vean grises en Noche. */}
+      <directionalLight position={config.dirPos} intensity={config.dirIntensity} color={config.dirColor} />
       {theme === 'noche' && (
-        <directionalLight position={[4, 3.2, 5]} intensity={0.42} color="#FFD8B4" />
+        <directionalLight position={[4, 3.2, 5]} intensity={0.26} color="#FFD8B4" />
       )}
     </>
   );
@@ -101,21 +83,9 @@ function Lights() {
 function RoomContent({ onOpenLibrary, onOpenCalendar }: Props) {
   const items = useRoomStore((s) => s.items);
   const mode = useRoomStore((s) => s.mode);
-  const theme = useRoomStore((s) => s.lightTheme);
   return (
     <group>
       <CutawayRoom />
-      <ContactShadows
-        position={[0, 0.01, 0]}
-        scale={6.4}
-        opacity={theme === 'noche' ? 0.12 : 0.32}
-        blur={2.6}
-        far={3.2}
-        resolution={512}
-        frames={1}
-        color={theme === 'noche' ? '#151D36' : '#8B6B7B'}
-        raycast={noRaycast}
-      />
       {items.map((item) => (
         <FurnitureItem key={item.id} item={item} onOpenLibrary={onOpenLibrary} onOpenCalendar={onOpenCalendar} />
       ))}
@@ -239,9 +209,12 @@ function CameraRig() {
         const w = 2.25;
         const distH = (h / 2) / Math.tan(fov / 2);
         const distW = (w / 2) / (Math.tan(fov / 2) * aspect);
-        const dist = Math.max(distH, distW) * 1.18;
-        desiredTarget = target;
-        desiredPos = new THREE.Vector3(p[0], 1.05, p[2] + dist);
+        // En PC desplazamos el encuadre hacia la izquierda/arriba para dejar libre el dock derecho.
+        const dist = Math.max(distH, distW) * (mobilePortrait ? 1.26 : 1.34);
+        const shiftX = mobilePortrait ? 0 : 0.52;
+        const liftY = mobilePortrait ? 0.16 : 0.06;
+        desiredTarget = new THREE.Vector3(p[0] + shiftX, target.y - liftY, target.z);
+        desiredPos = new THREE.Vector3(p[0] + shiftX, 1.05 - liftY, p[2] + dist);
       }
     } else if (focusMode === 'calendario') {
       const cal = items.find((i) => i.type === 'calendario');
@@ -254,15 +227,17 @@ function CameraRig() {
         const w = dayView ? 1.35 : 1.75;
         const distH = (h / 2) / Math.tan(fov / 2);
         const distW = (w / 2) / (Math.tan(fov / 2) * aspect);
-        const dist = Math.max(distH, distW) * (dayView ? 1.05 : 1.28);
-        const yTarget = dayView ? 1.05 : 1.08;
-        const yPos = dayView ? 1.08 : 1.16;
+        const dist = Math.max(distH, distW) * (mobilePortrait ? (dayView ? 1.1 : 1.36) : (dayView ? 1.14 : 1.42));
+        const shift = mobilePortrait ? 0 : 0.46;
+        const liftY = mobilePortrait ? 0.16 : 0.06;
+        const yTarget = (dayView ? 1.05 : 1.08) - liftY;
+        const yPos = (dayView ? 1.08 : 1.16) - liftY;
         if (cal.rotation === 270 || cal.rotation === 90) {
-          desiredTarget = new THREE.Vector3(p[0] + 0.05, p[1] + yTarget, p[2]);
-          desiredPos = new THREE.Vector3(p[0] + dist, p[1] + yPos, p[2]);
+          desiredTarget = new THREE.Vector3(p[0] + 0.05, p[1] + yTarget, p[2] - shift);
+          desiredPos = new THREE.Vector3(p[0] + dist, p[1] + yPos, p[2] - shift);
         } else {
-          desiredTarget = new THREE.Vector3(p[0], p[1] + yTarget, p[2] + 0.05);
-          desiredPos = new THREE.Vector3(p[0], p[1] + yPos, p[2] + dist);
+          desiredTarget = new THREE.Vector3(p[0] + shift, p[1] + yTarget, p[2] + 0.05);
+          desiredPos = new THREE.Vector3(p[0] + shift, p[1] + yPos, p[2] + dist);
         }
       }
     }
@@ -299,7 +274,6 @@ function CameraRig() {
 export function RoomCanvas({ onOpenLibrary, onOpenCalendar }: Props) {
   return (
     <Canvas
-      shadows
       dpr={[1, 2]}
       camera={{ fov: 28, position: [7.6, 5.8, 7.6], near: 0.1, far: 90 }}
       gl={{ antialias: true, alpha: false, powerPreference: 'high-performance' }}

@@ -142,12 +142,12 @@ function Leaf({ cx, frame, glass }: { cx: number; frame: string; glass: THREE.Te
         <meshBasicMaterial color="#FFFFFF" transparent opacity={0.09} depthWrite={false} />
       </mesh>
       {[-0.36, 0.36].map((x) => (
-        <RoundedBox key={x} args={[0.05, 1.28, 0.055]} radius={0.016} smoothness={3} position={[x, 0, 0.02]} castShadow raycast={noRaycast}>
+        <RoundedBox key={x} args={[0.05, 1.28, 0.055]} radius={0.016} smoothness={3} position={[x, 0, 0.02]} raycast={noRaycast}>
           {mats}
         </RoundedBox>
       ))}
       {[-0.62, 0.62, 0].map((y) => (
-        <RoundedBox key={y} args={[0.74, y === 0 ? 0.035 : 0.05, 0.055]} radius={0.016} smoothness={3} position={[0, y, 0.02]} castShadow raycast={noRaycast}>
+        <RoundedBox key={y} args={[0.74, y === 0 ? 0.035 : 0.05, 0.055]} radius={0.016} smoothness={3} position={[0, y, 0.02]} raycast={noRaycast}>
           {mats}
         </RoundedBox>
       ))}
@@ -176,16 +176,13 @@ export function WindowModel3D({ theme, curtainColor, windowFrame }: Props) {
     curtainGroup.current.rotation.y = Math.sin(t * 0.42 + 1.2) * 0.018;
   });
 
-  const beamColor = theme === 'noche' ? '#8FA7FF' : theme === 'tarde' ? '#FFC98A' : '#FFF0C8';
-  const beamOpacity = theme === 'noche' ? 0.04 : theme === 'tarde' ? 0.11 : 0.09;
-
   return (
     <group position={[-2.39, 1.62, 1.25]} rotation={[0, Math.PI / 2, 0]}>
       {/* Nicho encastrado en el espesor de pared (no atraviesa el dorso). */}
-      <RoundedBox args={[1.92, 1.64, 0.18]} radius={0.05} smoothness={4} position={[0, 0, -0.01]} castShadow receiveShadow raycast={noRaycast}>
+      <RoundedBox args={[1.92, 1.64, 0.18]} radius={0.05} smoothness={4} position={[0, 0, -0.01]} raycast={noRaycast}>
         <meshStandardMaterial color={frameDark} roughness={0.8} />
       </RoundedBox>
-      <RoundedBox args={[1.76, 1.48, 0.1]} radius={0.035} smoothness={4} position={[0, 0, 0.04]} castShadow raycast={noRaycast}>
+      <RoundedBox args={[1.76, 1.48, 0.1]} radius={0.035} smoothness={4} position={[0, 0, 0.04]} raycast={noRaycast}>
         <meshStandardMaterial color={frame} roughness={0.7} />
       </RoundedBox>
       <RoundedBox args={[1.62, 1.34, 0.04]} radius={0.02} smoothness={3} position={[0, 0, 0.075]} raycast={noRaycast}>
@@ -200,73 +197,65 @@ export function WindowModel3D({ theme, curtainColor, windowFrame }: Props) {
 
       <Leaf cx={-0.4} frame={frame} glass={exterior} />
       <Leaf cx={0.4} frame={frame} glass={exterior} />
-      <RoundedBox args={[0.06, 1.34, 0.07]} radius={0.018} smoothness={3} position={[0, 0, 0.145]} castShadow raycast={noRaycast}>
+      <RoundedBox args={[0.06, 1.34, 0.07]} radius={0.018} smoothness={3} position={[0, 0, 0.145]} raycast={noRaycast}>
         <meshStandardMaterial color={frame} roughness={0.68} />
       </RoundedBox>
 
       {/* Manijas */}
       {[-1, 1].map((side) => (
         <group key={side} position={[side * 0.085, -0.06, 0.2]}>
-          <mesh castShadow raycast={noRaycast}>
+          <mesh raycast={noRaycast}>
             <sphereGeometry args={[0.028, 12, 12]} />
             <meshStandardMaterial color="#D9BC8E" metalness={0.45} roughness={0.4} />
           </mesh>
-          <mesh position={[side * 0.015, -0.08, 0.008]} rotation={[0, 0, side * 0.18]} castShadow raycast={noRaycast}>
+          <mesh position={[side * 0.015, -0.08, 0.008]} rotation={[0, 0, side * 0.18]} raycast={noRaycast}>
             <cylinderGeometry args={[0.012, 0.012, 0.17, 10]} />
             <meshStandardMaterial color="#E5CBA0" metalness={0.5} roughness={0.36} />
           </mesh>
         </group>
       ))}
 
-      {/* Haz de luz suave hacia el interior (solo día/tarde) */}
-      {theme !== 'noche' && (
-        <mesh position={[0.95, -0.72, 0.25]} rotation={[-Math.PI / 2, 0, 0.18]} raycast={noRaycast}>
-          <planeGeometry args={[1.15, 1.9]} />
-          <meshBasicMaterial color={beamColor} transparent opacity={beamOpacity} depthWrite={false} blending={THREE.AdditiveBlending} side={THREE.DoubleSide} />
-        </mesh>
-      )}
-
       {/* Alféizar con ménsulas y una macetita */}
-      <RoundedBox args={[2.04, 0.1, 0.34]} radius={0.035} smoothness={4} position={[0, -0.76, 0.14]} castShadow receiveShadow raycast={noRaycast}>
+      <RoundedBox args={[2.04, 0.1, 0.34]} radius={0.035} smoothness={4} position={[0, -0.76, 0.14]} raycast={noRaycast}>
         <meshStandardMaterial color="#F4E2C9" roughness={0.74} />
       </RoundedBox>
       {[-0.72, 0.72].map((x) => (
-        <RoundedBox key={x} args={[0.12, 0.2, 0.16]} radius={0.025} smoothness={3} position={[x, -0.87, 0.18]} rotation={[0, 0, x < 0 ? 0.22 : -0.22]} castShadow raycast={noRaycast}>
+        <RoundedBox key={x} args={[0.12, 0.2, 0.16]} radius={0.025} smoothness={3} position={[x, -0.87, 0.18]} rotation={[0, 0, x < 0 ? 0.22 : -0.22]} raycast={noRaycast}>
           <meshStandardMaterial color="#E7CEAF" roughness={0.8} />
         </RoundedBox>
       ))}
-      <mesh position={[0.68, -0.64, 0.21]} castShadow raycast={noRaycast}>
+      <mesh position={[0.68, -0.64, 0.21]} raycast={noRaycast}>
         <cylinderGeometry args={[0.075, 0.055, 0.13, 14]} />
         <meshStandardMaterial color="#C87F62" roughness={0.82} />
       </mesh>
       {[-0.05, 0.02, 0.06].map((dx, i) => (
-        <mesh key={i} position={[0.68 + dx, -0.52 + i * 0.015, 0.21]} rotation={[0, 0, dx * 4]} castShadow raycast={noRaycast}>
+        <mesh key={i} position={[0.68 + dx, -0.52 + i * 0.015, 0.21]} rotation={[0, 0, dx * 4]} raycast={noRaycast}>
           <sphereGeometry args={[0.035, 8, 8]} />
           <meshStandardMaterial color={i % 2 ? '#7FAE7A' : '#94BE86'} roughness={0.85} />
         </mesh>
       ))}
 
       {/* Barral, argollas y cortinas deformadas */}
-      <mesh position={[0, 0.75, 0.2]} rotation={[0, 0, Math.PI / 2]} castShadow raycast={noRaycast}>
+      <mesh position={[0, 0.75, 0.2]} rotation={[0, 0, Math.PI / 2]} raycast={noRaycast}>
         <cylinderGeometry args={[0.022, 0.022, 2.0, 12]} />
         <meshStandardMaterial color="#C79562" metalness={0.25} roughness={0.52} />
       </mesh>
       {[-0.7, -0.38, 0.38, 0.7].map((x) => (
-        <mesh key={x} position={[x, 0.735, 0.2]} rotation={[0, Math.PI / 2, 0]} castShadow raycast={noRaycast}>
+        <mesh key={x} position={[x, 0.735, 0.2]} rotation={[0, Math.PI / 2, 0]} raycast={noRaycast}>
           <torusGeometry args={[0.037, 0.01, 8, 18]} />
           <meshStandardMaterial color="#E8CE9A" metalness={0.35} roughness={0.42} />
         </mesh>
       ))}
       <group ref={curtainGroup}>
-        <mesh geometry={curtainGeometries[0]} castShadow receiveShadow raycast={noRaycast}>
+        <mesh geometry={curtainGeometries[0]} raycast={noRaycast}>
           <meshStandardMaterial color={curtain} roughness={0.9} side={THREE.DoubleSide} />
         </mesh>
-        <mesh geometry={curtainGeometries[1]} castShadow receiveShadow raycast={noRaycast}>
+        <mesh geometry={curtainGeometries[1]} raycast={noRaycast}>
           <meshStandardMaterial color={curtainLight} roughness={0.9} side={THREE.DoubleSide} />
         </mesh>
       </group>
       {[-1, 1].map((side) => (
-        <mesh key={side} position={[side * 0.55, -0.16, 0.26]} castShadow raycast={noRaycast}>
+        <mesh key={side} position={[side * 0.55, -0.16, 0.26]} raycast={noRaycast}>
           <torusGeometry args={[0.075, 0.016, 8, 18]} />
           <meshStandardMaterial color="#D9B98F" roughness={0.68} />
         </mesh>

@@ -334,8 +334,8 @@ export default function RoomApp() {
 
         {focusMode === 'none' && !inspectorBook && !scanner && !shopOpen && !panel && !ghost && (
           <div className="top-safe pointer-events-none absolute left-4 top-4 z-10 rounded-2xl bg-white/72 px-3 py-2 shadow-sm backdrop-blur">
-            <p className="text-sm font-semibold text-[#6A5666]">Mi oficina 3D</p>
-            <p className="text-[11px] text-[#8A7A86]">Tu rincón, a tu ritmo.</p>
+            <p className="text-sm font-semibold text-[#6A5666]">Carpe diem</p>
+            <p className="text-[11px] text-[#8A7A86]">Aprovecha el día</p>
           </div>
         )}
 
