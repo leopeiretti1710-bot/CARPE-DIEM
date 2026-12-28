@@ -1,16 +1,18 @@
-﻿import { Component, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { RoomCanvas } from './scene/RoomCanvas';
+﻿import { Component, Suspense, lazy, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { RadialWheelMenu } from './hud/RadialWheelMenu';
-import { FurnitureShopModal, type ShopTab } from './hud/FurnitureShopModal';
-import { BookInspector3D } from './library/BookInspector3D';
-import { BookFaceScanner } from './library/BookFaceScanner';
-import { AuthPanel } from './auth/AuthPanel';
-import { OnboardingTutorial } from './hud/OnboardingTutorial';
 import { getCurrentUserId } from '../lib/supabase';
 import { useRoomStore, getThemeBackground } from '../store/useRoomStore';
 import { useLibraryStore, type ShelfSlot } from '../store/useLibraryStore';
 import { addMonths, localDateKey } from '../lib/calendarTexture';
 import type { BookFace } from '../data/library';
+import type { ShopTab } from './hud/FurnitureShopModal';
+
+const RoomCanvas = lazy(() => import('./scene/RoomCanvas').then((m) => ({ default: m.RoomCanvas })));
+const FurnitureShopModal = lazy(() => import('./hud/FurnitureShopModal').then((m) => ({ default: m.FurnitureShopModal })));
+const BookInspector3D = lazy(() => import('./library/BookInspector3D').then((m) => ({ default: m.BookInspector3D })));
+const BookFaceScanner = lazy(() => import('./library/BookFaceScanner').then((m) => ({ default: m.BookFaceScanner })));
+const AuthPanel = lazy(() => import('./auth/AuthPanel').then((m) => ({ default: m.AuthPanel })));
+const OnboardingTutorial = lazy(() => import('./hud/OnboardingTutorial').then((m) => ({ default: m.OnboardingTutorial })));
 
 type BoundaryProps = { children: ReactNode };
 type BoundaryState = { hasError: boolean; message: string };
@@ -316,16 +318,18 @@ export default function RoomApp() {
       <div className="relative h-[100dvh] w-full overflow-hidden" style={{ backgroundColor: bg }}>
         <KeyboardHandler onEscape={closeTop} />
         <div className="absolute inset-0">
-          <RoomCanvas
-            onOpenLibrary={() => {
-              setFocusMode('biblioteca');
-              setPanel(null);
-            }}
-            onOpenCalendar={() => {
-              setFocusMode('calendario');
-              setPanel(null);
-            }}
-          />
+          <Suspense fallback={<div className="h-full w-full" style={{ backgroundColor: bg }} />}>
+            <RoomCanvas
+              onOpenLibrary={() => {
+                setFocusMode('biblioteca');
+                setPanel(null);
+              }}
+              onOpenCalendar={() => {
+                setFocusMode('calendario');
+                setPanel(null);
+              }}
+            />
+          </Suspense>
         </div>
 
         {focusMode === 'none' && !inspectorBook && !scanner && !shopOpen && !panel && !ghost && (
@@ -335,25 +339,29 @@ export default function RoomApp() {
           </div>
         )}
 
-        {panel === 'cuenta' && <AuthPanel onClose={() => setPanel(null)} onOpenTutorial={openTutorial} />}
-        {inspectorBook && (
-          <BookInspector3D
-            book={inspectorBook}
-            onClose={closeInspector}
-            onScanFace={(face) => setScanner({ bookId: inspectorBook.id, face })}
-          />
-        )}
+        <Suspense fallback={null}>
+          {panel === 'cuenta' && <AuthPanel onClose={() => setPanel(null)} onOpenTutorial={openTutorial} />}
+          {inspectorBook && (
+            <BookInspector3D
+              book={inspectorBook}
+              onClose={closeInspector}
+              onScanFace={(face) => setScanner({ bookId: inspectorBook.id, face })}
+            />
+          )}
 
-        {scanner && (
-          <BookFaceScanner
-            face={scanner.face}
-            newBook={!scanner.bookId}
-            onFaceChange={(nextFace) => setScanner((prev) => (prev ? { ...prev, face: nextFace } : prev))}
-            onClose={closeScanner}
-            onCapture={(blob) => commitCapture(blob, false)}
-            onCaptureAndIdentify={(blob) => commitCapture(blob, true)}
-          />
-        )}
+          {scanner && (
+            <BookFaceScanner
+              face={scanner.face}
+              newBook={!scanner.bookId}
+              onFaceChange={(nextFace) => setScanner((prev) => (prev ? { ...prev, face: nextFace } : prev))}
+              onClose={closeScanner}
+              onCapture={(blob) => commitCapture(blob, false)}
+              onCaptureAndIdentify={(blob) => commitCapture(blob, true)}
+            />
+          )}
+
+          {shopOpen && <FurnitureShopModal initialTab={shopTab} onClose={() => setShopOpen(false)} />}
+        </Suspense>
 
         {deleteError && (
           <div role="alert" className="top-safe pointer-events-auto absolute left-1/2 top-3 z-[120] flex max-w-[min(92vw,440px)] -translate-x-1/2 items-start gap-2 rounded-2xl border border-red-400 bg-red-600 px-4 py-3 text-sm font-semibold text-white shadow-lg">
@@ -372,8 +380,6 @@ export default function RoomApp() {
           </div>
         )}
 
-        {shopOpen && <FurnitureShopModal initialTab={shopTab} onClose={() => setShopOpen(false)} />}
-
         {!inspectorBook && !scanner && (
           <RadialWheelMenu
             onOpenLibrary={() => { setFocusMode('biblioteca'); setPanel(null); }}
@@ -386,11 +392,13 @@ export default function RoomApp() {
         )}
         {/* Dial se oculta/desvanece mientras la tienda está abierta para no asomar detrás. */}
         {showTutorial && (
-          <OnboardingTutorial
-            key={tutorialForceStep ?? 'auto'}
-            initialStep={tutorialForceStep ?? 1}
-            onFinish={finishTutorial}
-          />
+          <Suspense fallback={null}>
+            <OnboardingTutorial
+              key={tutorialForceStep ?? 'auto'}
+              initialStep={tutorialForceStep ?? 1}
+              onFinish={finishTutorial}
+            />
+          </Suspense>
         )}
       </div>
     </ErrorBoundary>
