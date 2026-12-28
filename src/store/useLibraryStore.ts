@@ -19,10 +19,23 @@ import {
   type DailyNote,
   type LibraryBook,
 } from '../data/library';
+import {
+  clampToZone,
+  findBookZone,
+  getBookZones,
+  isBookshelfStyleId,
+  SHELF_STYLES,
+  type BookZone,
+  type BookshelfStyleId,
+} from '../data/bookshelfStyles';
+import { footprintWidth, sizeFor } from '../lib/bookAppearance';
+import { useRoomStore } from './useRoomStore';
 
 export type ShelfSlot = { shelf: number; index: number };
 export const BOOKS_PER_SHELF = 8;
 export const SHELF_COUNT = 2;
+const BOOK_GAP = 0.006;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function slotFromPosition(pos: number | undefined): ShelfSlot {
   const p = Number.isFinite(pos) ? Math.max(0, Math.floor(pos as number)) : 0;
@@ -31,25 +44,164 @@ export function slotFromPosition(pos: number | undefined): ShelfSlot {
 export function positionFromSlot(shelf: number, index: number): number {
   return shelf * BOOKS_PER_SHELF + index;
 }
-export function normalizeBookSlot(book: LibraryBook): LibraryBook {
-  const raw = book && typeof book === 'object' ? book : null;
-  const safe: LibraryBook = raw
-    ? { ...raw }
-    : emptyBook(typeof window === 'undefined' ? 'local' : localUserId());
-  const slot = slotFromPosition(safe.shelf_position);
-  return {
-    ...safe,
-    title: typeof safe.title === 'string' && safe.title.trim() ? safe.title : 'Libro sin título',
-    author: typeof safe.author === 'string' && safe.author.trim() ? safe.author : 'Autor desconocido',
-    shelf_position: positionFromSlot(slot.shelf, slot.index),
-  };
-}
 
 const BOOKS_KEY = 'mi-oficina-3d-books-v1';
+const INIT_KEY = 'mi-oficina-3d-books-initialized-v1';
+const STYLE_KEY = 'mi-oficina-3d-bookshelf-style-v1';
 const HIGHLIGHTS_KEY = 'mi-oficina-3d-highlights-v1';
 const EVENTS_KEY = 'mi-oficina-3d-events-v1';
 const DAILY_NOTES_KEY = 'mi-oficina-3d-daily-notes-v1';
 const FACE_URLS_KEY = 'mi-oficina-3d-face-urls-v1';
+
+function initialStyleId(): BookshelfStyleId {
+  const fromRoom = useRoomStore.getState().items.find((i) => i.type === 'biblioteca')?.bookshelfStyle;
+  if (isBookshelfStyleId(fromRoom)) return fromRoom;
+  const stored = readLocal<string | null>(STYLE_KEY, null);
+  return isBookshelfStyleId(stored) ? stored : 'classic';
+}
+
+function initialBookshelfColor(styleId: BookshelfStyleId): string {
+  const fromRoom = useRoomStore.getState().items.find((i) => i.type === 'biblioteca')?.bookshelfColor;
+  return fromRoom ?? SHELF_STYLES[styleId].defaultColor;
+}
+
+/** Semiancho real de un libro (incluye inclinación) para resolver colisiones sin huecos forzados. */
+export function bookHalfWidth(book: LibraryBook): number {
+  const [, h] = sizeFor(book);
+  const tilt = Math.min(14, Math.abs(book.tilt_deg ?? 0)) * Math.PI / 180;
+  return footprintWidth(book) / 2 + Math.sin(tilt) * h * 0.28;
+}
+
+function legacyPosition(book: LibraryBook): number {
+  if (Number.isFinite(book.shelf_position)) return book.shelf_position as number;
+  const shelf = Number.isFinite(book.shelf) ? (book.shelf as number) : 0;
+  const index = Number.isFinite(book.slot_index) ? (book.slot_index as number) : 0;
+  return shelf * BOOKS_PER_SHELF + index;
+}
+
+function positionFor(book: LibraryBook, zone: BookZone): number {
+  const span = Math.max(0.001, zone.maxX - zone.minX);
+  const index = Math.round(((book.shelf_x ?? 0) - zone.minX) / span * (BOOKS_PER_SHELF - 1));
+  return positionFromSlot(zone.shelf, Math.min(BOOKS_PER_SHELF - 1, Math.max(0, index)));
+}
+
+/**
+ * Convierte cualquier libro legacy (shelf_position / slot_index sin shelf_x) a posición
+ * horizontal continua, juntando los libros de forma natural en lugar de separarlos en columnas.
+ * También reacomoda y clampéa todo al estilo activo.
+ */
+export function normalizeBooks(rawBooks: LibraryBook[], styleId: BookshelfStyleId = initialStyleId()): LibraryBook[] {
+  const zones = getBookZones(styleId);
+  const maxShelf = zones.reduce((m, z) => Math.max(m, z.shelf), 0);
+  const safeBooks = rawBooks
+    .filter((b) => b && typeof b === 'object')
+    .map((b) => ({
+      ...b,
+      title: typeof b.title === 'string' && b.title.trim() ? b.title : 'Libro sin título',
+      author: typeof b.author === 'string' && b.author.trim() ? b.author : 'Autor desconocido',
+      tilt_deg: Math.min(14, Math.max(-14, Number.isFinite(b.tilt_deg) ? (b.tilt_deg as number) : 0)),
+    }))
+    .sort((a, b) => legacyPosition(a) - legacyPosition(b));
+
+  const groups = new Map<string, { zone: BookZone; books: LibraryBook[] }>();
+  for (const book of safeBooks) {
+    const rawShelf = Number.isFinite(book.shelf) ? (book.shelf as number) : slotFromPosition(book.shelf_position).shelf;
+    const shelf = Math.min(maxShelf, Math.max(0, Math.round(rawShelf)));
+    const desiredX = Number.isFinite(book.shelf_x) ? (book.shelf_x as number) : 0;
+    const zone = findBookZone(styleId, shelf, desiredX);
+    const key = `${zone.shelf}:${zone.segment}`;
+    if (!groups.has(key)) groups.set(key, { zone, books: [] });
+    groups.get(key)!.books.push(book);
+  }
+
+  const out: LibraryBook[] = [];
+  for (const { zone, books } of groups.values()) {
+    const halfs = books.map(bookHalfWidth);
+    let cursor = zone.minX;
+    const xs = books.map((book, i) => {
+      const hasX = Number.isFinite(book.shelf_x);
+      const desired = hasX ? (book.shelf_x as number) : cursor + halfs[i];
+      // El libro arrastrado se detiene al tocar el vecino; nunca se solapa ni atraviesa madera.
+      const x = Math.max(desired, cursor + halfs[i]);
+      cursor = x + halfs[i] + BOOK_GAP;
+      return x;
+    });
+    // Segunda pasada desde la derecha para mantener todo dentro del nicho.
+    for (let i = books.length - 1; i >= 0; i--) {
+      const max = zone.maxX - halfs[i];
+      if (xs[i] > max) {
+        xs[i] = max;
+        if (i > 0) xs[i - 1] = Math.min(xs[i - 1], xs[i] - halfs[i - 1] - halfs[i] - BOOK_GAP);
+      }
+      xs[i] = Math.max(zone.minX + halfs[i], xs[i]);
+    }
+    books.forEach((book, i) => {
+      const updated = { ...book, shelf: zone.shelf, shelf_x: Number(xs[i].toFixed(4)) };
+      out.push({ ...updated, shelf_position: positionFor(updated, zone) });
+    });
+  }
+  return out.sort((a, b) => (a.shelf ?? 0) - (b.shelf ?? 0) || (a.shelf_x ?? 0) - (b.shelf_x ?? 0));
+}
+
+function loadBooks(styleId: BookshelfStyleId): LibraryBook[] {
+  const stored = readLocal<LibraryBook[] | null>(BOOKS_KEY, null);
+  const initialized = readLocal<boolean>(INIT_KEY, false) || Array.isArray(stored);
+  // Flag explícito: una vez inicializado (o vaciado), DEMO_BOOKS nunca vuelve a aparecer.
+  const source = initialized ? (Array.isArray(stored) ? stored : []) : DEMO_BOOKS;
+  writeLocal(INIT_KEY, true);
+  if (!initialized) writeLocal(BOOKS_KEY, source);
+  const normalized = normalizeBooks(source, styleId);
+  if (!Array.isArray(stored)) writeLocal(BOOKS_KEY, normalized);
+  return normalized;
+}
+
+/** Encuentra el hueco libre más cercano a `preferredX` dentro de un nicho, sin solapes. */
+function findFreeX(books: LibraryBook[], zone: BookZone, preferredX: number, halfWidth: number): number {
+  const intervals = books
+    .filter((b) => (b.shelf ?? 0) === zone.shelf)
+    .map((b) => ({ center: b.shelf_x ?? 0, half: bookHalfWidth(b) }))
+    .filter((item) => item.center + item.half >= zone.minX && item.center - item.half <= zone.maxX)
+    .sort((a, b) => a.center - b.center);
+  const gaps: [number, number][] = [];
+  let cursor = zone.minX;
+  for (const it of intervals) {
+    const start = Math.max(zone.minX, it.center - it.half - BOOK_GAP);
+    if (start - cursor >= halfWidth * 2 + BOOK_GAP) gaps.push([cursor, start]);
+    cursor = Math.max(cursor, it.center + it.half + BOOK_GAP);
+  }
+  if (zone.maxX - cursor >= halfWidth * 2 + BOOK_GAP) gaps.push([cursor, zone.maxX]);
+  if (!gaps.length) return clampToZone(zone, preferredX, halfWidth);
+  let best = gaps[0];
+  let bestDist = Infinity;
+  for (const gap of gaps) {
+    const center = (gap[0] + gap[1]) / 2;
+    const dist = Math.abs(center - preferredX);
+    if (dist < bestDist) { bestDist = dist; best = gap; }
+  }
+  return clampToZone(zone, (best[0] + best[1]) / 2, halfWidth);
+}
+
+async function syncBookPositionsToCloud(books: LibraryBook[], ids?: Set<string>): Promise<void> {
+  try {
+    const sb = getSupabase();
+    const uid = await getCurrentUserId();
+    if (!sb || !uid) return;
+    const rows = books.filter(
+      (b) => (ids ? ids.has(b.id) : remoteSyncedBooks.has(b.id)) && UUID_RE.test(b.id),
+    );
+    for (const b of rows) {
+      const { error } = await sb.from('books').update({
+        shelf: b.shelf ?? 0,
+        shelf_x: b.shelf_x ?? 0,
+        tilt_deg: b.tilt_deg ?? 0,
+        shelf_position: b.shelf_position ?? 0,
+      }).eq('id', b.id).eq('user_id', uid);
+      if (error) throw error;
+    }
+  } catch (err) {
+    console.error('[biblioteca] No se pudieron sincronizar las posiciones de los libros:', err);
+  }
+}
 
 // Libros confirmados en Supabase; si la red falla, el libro sigue existiendo en local
 // y se sincroniza en cuanto vuelva la conexión (sin convertir el escaneo en un error).
@@ -92,6 +244,9 @@ function loadFaceUrls(): Record<string, string> {
 
 type LibraryState = {
   books: LibraryBook[];
+  bookshelfStyle: BookshelfStyleId;
+  bookshelfColor: string;
+  setBookshelfStyle: (styleId: BookshelfStyleId, color?: string) => void;
   highlights: BookHighlight[];
   events: CalendarEvent[];
   dailyNotes: DailyNote[];
@@ -107,11 +262,12 @@ type LibraryState = {
   lastIdentification: Record<string, IdentifyBookResult | undefined>;
   syncFromCloud: () => Promise<void>;
   createBook: (slot?: ShelfSlot) => Promise<LibraryBook>;
+  createBookAt: (shelf: number, x: number) => Promise<LibraryBook>;
   createBookWithFace: (slot: ShelfSlot | undefined, face: BookFace, blob: Blob) => Promise<LibraryBook>;
   identifyBook: (bookId: string, blob: Blob, face: BookFace) => Promise<IdentifyBookResult>;
   applyIdentifiedCandidate: (bookId: string, candidate: IdentifyCandidate) => Promise<void>;
   updateBook: (id: string, patch: Partial<LibraryBook>) => Promise<void>;
-  moveBookToSlot: (bookId: string, shelf: number, index: number) => Promise<void>;
+  moveBookToX: (bookId: string, shelf: number, x: number, tiltDeg?: number) => Promise<void>;
   updateBookFace: (id: string, face: BookFace, blob: Blob | null) => Promise<void>;
   deleteBook: (id: string) => Promise<void>;
   addHighlight: (highlight: Omit<BookHighlight, 'id' | 'user_id' | 'created_at' | 'updated_at'>) => Promise<void>;
@@ -181,20 +337,24 @@ function upsertLocal<T extends { id: string }>(items: T[], value: T): T[] {
 
 
 
-function getNextFreeShelfPosition(books: LibraryBook[]): number {
-  const used = new Set(books.map((b) => b.shelf_position ?? 0));
-  for (let i = 0; i < SHELF_COUNT * BOOKS_PER_SHELF; i++) {
-    if (!used.has(i)) return i;
-  }
-  return books.length;
-}
 export const useLibraryStore = create<LibraryState>((set, get) => ({
   books: (() => {
-    // Un array vacío guardado es estado explícito: el usuario borró todos los libros y no reviven los demo.
-    const stored = readLocal<LibraryBook[] | null>(BOOKS_KEY, null);
-    const source = Array.isArray(stored) ? stored : DEMO_BOOKS;
-    return source.map(normalizeBookSlot);
+    const style = initialStyleId();
+    writeLocal(STYLE_KEY, style);
+    return loadBooks(style);
   })(),
+  bookshelfStyle: initialStyleId(),
+  bookshelfColor: initialBookshelfColor(initialStyleId()),
+  setBookshelfStyle: (styleId, color) => {
+    if (!isBookshelfStyleId(styleId)) return;
+    const nextColor = color ?? SHELF_STYLES[styleId].defaultColor;
+    const books = normalizeBooks(get().books, styleId);
+    set({ books, bookshelfStyle: styleId, bookshelfColor: nextColor });
+    writeLocal(BOOKS_KEY, books);
+    writeLocal(STYLE_KEY, styleId);
+    useRoomStore.getState().setBookshelfStyle(styleId, nextColor);
+    void syncBookPositionsToCloud(books);
+  },
   highlights: readLocal<BookHighlight[]>(HIGHLIGHTS_KEY, []),
   events: readLocal<CalendarEvent[]>(EVENTS_KEY, []),
   dailyNotes: readLocal<DailyNote[]>(DAILY_NOTES_KEY, []),
@@ -333,10 +493,12 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       sb.from('calendar_events').select('*').eq('user_id', user.id).order('event_date', { ascending: true }),
       sb.from('daily_notes').select('*').eq('user_id', user.id),
     ]);
-    const books = ((booksRes.data ?? []) as LibraryBook[]).map(normalizeBookSlot);
+    if (booksRes.error) console.error('[biblioteca] Error al cargar libros de la nube:', booksRes.error);
+    const books = normalizeBooks((booksRes.data ?? []) as LibraryBook[], get().bookshelfStyle);
     const highlights = (highlightsRes.data ?? []) as BookHighlight[];
     const events = (eventsRes.data ?? []) as CalendarEvent[];
     const dailyNotes = (notesRes.data ?? []) as DailyNote[];
+    writeLocal(INIT_KEY, true);
     writeLocal(BOOKS_KEY, books);
     writeLocal(HIGHLIGHTS_KEY, highlights);
     writeLocal(EVENTS_KEY, events);
@@ -360,29 +522,60 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
   },
 
   createBook: async (slot?: ShelfSlot) => {
-    const base = normalizeBookSlot(emptyBook(get().userId));
-    let shelfPos = base.shelf_position ?? 0;
+    const style = get().bookshelfStyle;
+    const zones = getBookZones(style);
+    const maxShelf = zones.reduce((m, z) => Math.max(m, z.shelf), 0);
     if (slot) {
-      const targetPos = positionFromSlot(slot.shelf, slot.index);
-      const occupied = get().books.find((b) => (b.shelf_position ?? 0) === targetPos);
-      shelfPos = occupied ? getNextFreeShelfPosition(get().books) : targetPos;
-    } else {
-      shelfPos = getNextFreeShelfPosition(get().books);
+      const shelf = Math.min(maxShelf, Math.max(0, slot.shelf));
+      const z = findBookZone(style, shelf, 0);
+      const x = z.minX + (slot.index + 0.5) / BOOKS_PER_SHELF * (z.maxX - z.minX);
+      return get().createBookAt(shelf, x);
     }
-    const toCreate = { ...base, shelf_position: shelfPos };
+    return get().createBookAt(0, zones[0].minX + 0.08);
+  },
+
+  createBookAt: async (shelf, desiredX) => {
+    const style = get().bookshelfStyle;
+    const zones = getBookZones(style);
+    const existing = get().books;
+    const draft = emptyBook(get().userId);
+    const half = bookHalfWidth(draft);
+    const maxShelf = zones.reduce((m, z) => Math.max(m, z.shelf), 0);
+    const preferredShelf = Math.min(maxShelf, Math.max(0, Math.round(shelf)));
+    const preferredX = Number.isFinite(desiredX) ? desiredX : zones[0].minX + half;
+    let zone = findBookZone(style, preferredShelf, preferredX);
+    let x = findFreeX(existing, zone, preferredX, half);
+    const fits = (z: BookZone, target: number) =>
+      existing.filter((b) => (b.shelf ?? 0) === z.shelf)
+        .every((b) => Math.abs((b.shelf_x ?? 0) - target) >= half + bookHalfWidth(b) + BOOK_GAP);
+    if (!fits(zone, x)) {
+      for (const candidate of zones) {
+        const cx = findFreeX(existing, candidate, (candidate.minX + candidate.maxX) / 2, half);
+        if (fits(candidate, cx)) { zone = candidate; x = cx; break; }
+      }
+    }
+    const toCreate: LibraryBook = {
+      ...draft,
+      shelf: zone.shelf,
+      shelf_x: Number(x.toFixed(4)),
+      tilt_deg: 0,
+      shelf_position: 0,
+    };
+    toCreate.shelf_position = positionFor(toCreate, zone);
     // Local primero: el libro queda creado aunque no haya sesión o falle la red.
-    const books = [...get().books, toCreate];
+    const books = normalizeBooks([...existing, toCreate], style);
+    const created = books.find((b) => b.id === toCreate.id) ?? toCreate;
     set({ books });
     writeLocal(BOOKS_KEY, books);
 
     const { sb, userId } = await remoteContext();
     if (sb && userId) {
       const sync = (async () => {
-        const payload = { ...toCreate, user_id: userId };
+        const payload = { ...created, user_id: userId };
         const { error } = await sb.from('books').insert(payload);
         if (error) return false;
-        remoteSyncedBooks.add(toCreate.id);
-        const current = upsertLocal(get().books, { ...(get().books.find((b) => b.id === toCreate.id) ?? toCreate), user_id: userId });
+        remoteSyncedBooks.add(created.id);
+        const current = upsertLocal(get().books, { ...(get().books.find((b) => b.id === created.id) ?? created), user_id: userId });
         set({ books: current });
         writeLocal(BOOKS_KEY, current);
         return true;
@@ -392,7 +585,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
         if (!ok) get().setNotice('Libro guardado en este dispositivo; no se pudo sincronizar con la nube.');
       });
     }
-    return toCreate;
+    return created;
   },
 
   createBookWithFace: async (slot, face, blob) => {
@@ -417,37 +610,40 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     })();
   },
 
-  moveBookToSlot: async (bookId, shelf, index) => {
-    const books = get().books.map(normalizeBookSlot);
-    const moving = books.find((b) => b.id === bookId);
+  moveBookToX: async (bookId, shelf, x, tiltDeg) => {
+    const style = get().bookshelfStyle;
+    const all = get().books;
+    const moving = all.find((b) => b.id === bookId);
     if (!moving) return;
-    const targetPos = positionFromSlot(Math.min(SHELF_COUNT - 1, Math.max(0, shelf)), Math.min(BOOKS_PER_SHELF - 1, Math.max(0, index)));
-    const fromPos = moving.shelf_position ?? 0;
-    if (targetPos === fromPos) return;
-    const occupant = books.find((b) => b.id !== bookId && (b.shelf_position ?? 0) === targetPos);
-    const prev = get().books;
-    const next = books.map((b) => {
-      if (b.id === bookId) return { ...b, shelf_position: targetPos, updated_at: new Date().toISOString() };
-      if (occupant && b.id === occupant.id) return { ...b, shelf_position: fromPos, updated_at: new Date().toISOString() };
-      return b;
-    });
-    set({ books: next });
-    writeLocal(BOOKS_KEY, next);
-
-    const sb = getSupabase();
-    const remoteId = await getCurrentUserId();
-    if (sb && remoteId) {
-      const { error: e1 } = await sb.from('books').update({ shelf_position: targetPos }).eq('id', bookId).eq('user_id', remoteId);
-      let e2: { message?: string } | null = null;
-      if (occupant) {
-        const r = await sb.from('books').update({ shelf_position: fromPos }).eq('id', occupant.id).eq('user_id', remoteId);
-        e2 = r.error;
-      }
-      if (e1 || e2) {
-        set({ books: prev, notice: 'No se pudo sincronizar la posición del libro. Se revirtió el cambio.' });
-        writeLocal(BOOKS_KEY, prev);
+    let zone = findBookZone(style, shelf, x);
+    const half = bookHalfWidth(moving);
+    let target = clampToZone(zone, x, half);
+    // Colisión suave: el libro se detiene justo al tocar al vecino, sin saltos ni huecos fijos.
+    const blockers = all
+      .filter((other) => other.id !== bookId && (other.shelf ?? 0) === zone.shelf)
+      .map((other) => ({ x: other.shelf_x ?? 0, minDist: half + bookHalfWidth(other) + BOOK_GAP }))
+      .sort((a, b) => a.x - b.x);
+    for (const b of blockers) {
+      const low = b.x - b.minDist;
+      const high = b.x + b.minDist;
+      if (target >= low && target <= high) {
+        target = Math.abs(target - low) <= Math.abs(target - high) ? low : high;
       }
     }
+    target = clampToZone(zone, target, half);
+    const tilt = Math.min(14, Math.max(-14, Number.isFinite(tiltDeg) ? (tiltDeg as number) : (moving.tilt_deg ?? 0)));
+    const updated: LibraryBook = {
+      ...moving,
+      shelf: zone.shelf,
+      shelf_x: Number(target.toFixed(4)),
+      tilt_deg: Number(tilt.toFixed(1)),
+      updated_at: new Date().toISOString(),
+    };
+    updated.shelf_position = positionFor(updated, zone);
+    const books = upsertLocal(all, updated);
+    set({ books });
+    writeLocal(BOOKS_KEY, books);
+    void syncBookPositionsToCloud(books, new Set([bookId]));
   },
 
   updateBookFace: async (id, face, blob) => {
@@ -469,7 +665,28 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     set({ books: localBooks });
     writeLocal(BOOKS_KEY, localBooks);
 
-    if (!blob) return;
+    if (!blob) {
+      // Quitar foto: limpieza remota solo con sesión y UUID válido, sin reactivar la cara.
+      void (async () => {
+        try {
+          const sb = getSupabase();
+          const userId = await getCurrentUserId();
+          if (!sb || !userId || !UUID_RE.test(id)) return;
+          if (oldPath && !oldPath.startsWith('local://')) {
+            const { error } = await sb.from('books').update({ [field]: null }).eq('id', id).eq('user_id', userId);
+            if (error) throw error;
+            await removeBookAsset(oldPath);
+          } else {
+            const { error } = await sb.from('books').update({ [field]: null }).eq('id', id).eq('user_id', userId);
+            if (error) throw error;
+          }
+        } catch (err) {
+          console.error(`[biblioteca] No se pudo quitar la foto "${face}" del libro ${id}:`, err);
+          set({ deleteError: 'No se pudo quitar la foto de la nube; se quitó de este dispositivo.' });
+        }
+      })();
+      return;
+    }
     // Subida a Supabase en segundo plano: si falla, el libro y su foto siguen en local.
     void (async () => {
       try {
@@ -505,7 +722,8 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
         set({ books: syncedBooks });
         writeLocal(BOOKS_KEY, syncedBooks);
         if (oldPath && oldPath !== newPath && !oldPath.startsWith('local://')) await removeBookAsset(oldPath);
-      } catch {
+      } catch (err) {
+        console.error(`[biblioteca] No se pudo subir la foto "${face}" del libro ${id}:`, err);
         get().setNotice('Foto guardada en este dispositivo; no se pudo subir a la nube.');
       }
     })();
@@ -536,7 +754,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       if (!sb) return;
       const remoteId = await getCurrentUserId();
       if (!remoteId) return;
-      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return;
+      if (!UUID_RE.test(id)) return;
       try {
         if (book) {
           for (const face of Object.keys(FACE_FIELDS) as BookFace[]) {
@@ -547,6 +765,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
         const { error } = await sb.from('books').delete().eq('id', id).eq('user_id', remoteId);
         if (error) throw error;
       } catch (err) {
+        console.error(`[biblioteca] No se pudo borrar el libro ${id} de la nube:`, err);
         const detail = err instanceof Error ? err.message : 'error de conexión';
         set({ deleteError: `No se pudo borrar el libro de la nube (${detail}). Se eliminó de este dispositivo; intentá de nuevo más tarde.` });
       }

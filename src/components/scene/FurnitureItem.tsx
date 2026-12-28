@@ -130,7 +130,7 @@ export function FurnitureItem({ item, onOpenLibrary, onOpenCalendar }: Props) {
   const ghostProps = isMoving ? { ghost: true, valid: true } : { ghost: false, valid: true };
   const content =
     item.type === 'biblioteca' ? (
-      <LibraryShelfModel {...ghostProps} colorVariant={item.colorVariant} />
+      <LibraryShelfModel {...ghostProps} colorVariant={item.colorVariant} bookshelfColor={item.bookshelfColor} />
     ) : item.type === 'calendario' ? (
       <CalendarModel3D {...ghostProps} colorVariant={item.colorVariant} />
     ) : (

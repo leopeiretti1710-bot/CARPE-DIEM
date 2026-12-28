@@ -1,4 +1,4 @@
-﻿import { useMemo, useState } from 'react';
+﻿import { useMemo, useState, type ReactNode } from 'react';
 import { Search, X } from 'lucide-react';
 import { CATALOG, type CatalogItem, type FurnitureCategory } from '../../data/catalog';
 import {
@@ -14,11 +14,14 @@ import {
   type WallTarget,
 } from '../../data/roomSurfaces';
 import { useRoomStore } from '../../store/useRoomStore';
+import { useLibraryStore } from '../../store/useLibraryStore';
+import { BOOKSHELF_STYLE_IDS, SHELF_STYLES } from '../../data/bookshelfStyles';
 
-export type ShopTab = 'todo' | 'superficies' | FurnitureCategory;
+export type ShopTab = 'todo' | 'superficies' | 'estilos-biblioteca' | FurnitureCategory;
 
 const TABS: { id: ShopTab; label: string }[] = [
   { id: 'todo', label: 'Todo' },
+  { id: 'estilos-biblioteca', label: 'Estilos de biblioteca' },
   { id: 'superficies', label: 'Pisos y paredes' },
   { id: 'mobiliario', label: 'Mobiliario' },
   { id: 'escritorio', label: 'Escritorio' },
@@ -165,7 +168,7 @@ function Swatch({ base, accent, active, label, onClick }: {
   );
 }
 
-function SectionTitle({ children }: { children: string }) {
+function SectionTitle({ children }: { children: ReactNode }) {
   return (
     <h3 className="mb-2 text-sm font-semibold" style={{ color: '#3B2F2A' }}>{children}</h3>
   );
@@ -328,6 +331,82 @@ function SurfaceEditor() {
   );
 }
 
+function BookshelfStyleEditor() {
+  const styleId = useLibraryStore((s) => s.bookshelfStyle);
+  const color = useLibraryStore((s) => s.bookshelfColor);
+  const setBookshelfStyle = useLibraryStore((s) => s.setBookshelfStyle);
+  const style = SHELF_STYLES[styleId];
+  const activeColor = style.colorVariants.some((v) => v.id === color) ? color : style.defaultColor;
+
+  return (
+    <div className="grid gap-4">
+      <section className="rounded-2xl border bg-white/70 p-4" style={{ borderColor: '#E6D8C8' }}>
+        <SectionTitle>Estilo de tu biblioteca 3D</SectionTitle>
+        <p className="mb-3 text-xs" style={{ color: '#6F5A50' }}>
+          Elegí la estructura: tus libros se acomodan y se apoyan solos en los tableros, sin huecos obligatorios.
+        </p>
+        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+          {BOOKSHELF_STYLE_IDS.map((id) => {
+            const s = SHELF_STYLES[id];
+            const active = styleId === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setBookshelfStyle(id, s.defaultColor)}
+                className="min-h-[76px] rounded-2xl border p-3 text-left transition-colors"
+                style={{
+                  backgroundColor: active ? '#FCEFE4' : '#FFF9F3',
+                  borderColor: active ? '#C96D52' : '#E6D8C8',
+                  boxShadow: active ? '0 0 0 1px #C96D52' : 'none',
+                }}
+                aria-pressed={active}
+              >
+                <p className="text-sm font-semibold" style={{ color: '#3B2F2A' }}>{s.label}</p>
+                <p className="mt-0.5 text-[11px]" style={{ color: '#7A6257' }}>{s.description}</p>
+                <p className="mt-1 text-[10px] font-medium" style={{ color: '#9A7563' }}>
+                  {s.shelvesY.length} {s.shelvesY.length === 1 ? 'nivel' : 'niveles'}
+                </p>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+      <section className="rounded-2xl border bg-white/70 p-4" style={{ borderColor: '#E6D8C8' }}>
+        <SectionTitle>Color del estilo «{style.shortLabel}»</SectionTitle>
+        <div className="flex flex-wrap gap-2">
+          {style.colorVariants.map((variant) => {
+            const active = activeColor === variant.id;
+            return (
+              <button
+                key={variant.id}
+                type="button"
+                onClick={() => setBookshelfStyle(styleId, variant.id)}
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-full border px-3 text-xs font-semibold"
+                style={{
+                  backgroundColor: active ? '#FCEFE4' : '#FFF9F3',
+                  borderColor: active ? '#C96D52' : '#E6D8C8',
+                  color: '#3B2F2A',
+                }}
+                aria-pressed={active}
+              >
+                <span
+                  className="h-5 w-5 rounded-full border"
+                  style={{ backgroundColor: variant.tint ?? '#C79F80', borderColor: '#D9CBB8' }}
+                />
+                {variant.label}
+              </button>
+            );
+          })}
+        </div>
+        <p className="mt-3 text-xs" style={{ color: '#8A7568' }}>
+          Los otros muebles «Biblioteca ... (decorativa)» son solo decoración y no muestran tus libros.
+        </p>
+      </section>
+    </div>
+  );
+}
+
 export function FurnitureShopModal({ onClose, initialTab = 'todo' }: { onClose: () => void; initialTab?: ShopTab }) {
   const [tab, setTab] = useState<ShopTab>(initialTab);
   const [query, setQuery] = useState('');
@@ -353,6 +432,7 @@ export function FurnitureShopModal({ onClose, initialTab = 'todo' }: { onClose: 
   };
 
   const isSurfaces = tab === 'superficies';
+  const isStyles = tab === 'estilos-biblioteca';
 
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/20 p-0 backdrop-blur-[2px] sm:items-center sm:p-4" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
@@ -364,15 +444,17 @@ export function FurnitureShopModal({ onClose, initialTab = 'todo' }: { onClose: 
           <div className="flex items-start gap-3">
             <div className="min-w-0 flex-1">
             <p className="text-[11px] font-semibold uppercase tracking-[0.18em]" style={{ color: '#8A6A5A' }}>
-              {isSurfaces ? 'Personalizar habitación' : 'Tienda de muebles'}
+              {isStyles ? 'Tu biblioteca' : isSurfaces ? 'Personalizar habitación' : 'Tienda de muebles'}
             </p>
             <h2 className="mt-1 text-xl font-semibold sm:text-2xl" style={{ color: '#3B2F2A' }}>
-              {isSurfaces ? 'Pisos, paredes y ventana' : 'Elegí una pieza para tu oficina'}
+              {isStyles ? 'Estilos de biblioteca' : isSurfaces ? 'Pisos, paredes y ventana' : 'Elegí una pieza para tu oficina'}
             </h2>
             <p className="mt-1 text-sm" style={{ color: '#6F5A50' }}>
-              {isSurfaces
-                ? 'Probá combinaciones hasta que se sienta tuya. Todo se guarda automáticamente.'
-                : 'Sin precios, sin monedas. Solo cosas lindas para acomodar a tu ritmo.'}
+              {isStyles
+                ? 'Cinco estructuras con medidas propias. Tus libros se reacomodan al instante.'
+                : isSurfaces
+                  ? 'Probá combinaciones hasta que se sienta tuya. Todo se guarda automáticamente.'
+                  : 'Sin precios, sin monedas. Solo cosas lindas para acomodar a tu ritmo.'}
             </p>
           </div>
           <button
@@ -426,7 +508,9 @@ export function FurnitureShopModal({ onClose, initialTab = 'todo' }: { onClose: 
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-5">
-          {isSurfaces ? (
+          {isStyles ? (
+            <BookshelfStyleEditor />
+          ) : isSurfaces ? (
             <SurfaceEditor />
           ) : items.length === 0 ? (
             <div className="rounded-2xl p-6 text-center text-sm" style={{ background: 'rgba(255,255,255,0.35)', border: '1px solid rgba(255,255,255,0.55)', color: '#6F5A50' }}>
@@ -460,6 +544,11 @@ export function FurnitureShopModal({ onClose, initialTab = 'todo' }: { onClose: 
                         <span className="rounded-full px-2 py-0.5 text-[11px] font-medium" style={{ backgroundColor: '#F1E3D5', color: '#6F5A50' }}>
                           {sizeLabel(item)}
                         </span>
+                        {item.id.startsWith('bookcase') && (
+                          <span className="rounded-full px-2 py-0.5 text-[11px] font-medium" style={{ backgroundColor: '#E5ECE3', color: '#456045' }}>
+                            Decorativo
+                          </span>
+                        )}
                       </div>
                     </div>
 

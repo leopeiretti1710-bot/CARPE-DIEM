@@ -31,6 +31,7 @@ type Props = {
   onOpenAccount: () => void;
   onOpenShop: () => void;
   onOpenSurfaces: () => void;
+  onOpenStyles: () => void;
   hidden?: boolean;
 };
 
@@ -60,7 +61,7 @@ function shortestDelta(from: number, to: number) {
   return d;
 }
 
-export function RadialWheelMenu({ onOpenLibrary, onOpenCalendar, onOpenAccount, onOpenShop, onOpenSurfaces, hidden = false }: Props) {
+export function RadialWheelMenu({ onOpenLibrary, onOpenCalendar, onOpenAccount, onOpenShop, onOpenSurfaces, onOpenStyles, hidden = false }: Props) {
   const [open, setOpen] = useState(false);
   // Sincronizamos el primer render en cliente para no mostrar el radial de escritorio en móvil.
   const [isMobile, setIsMobile] = useState(() =>
@@ -77,6 +78,8 @@ export function RadialWheelMenu({ onOpenLibrary, onOpenCalendar, onOpenAccount, 
     return () => mql.removeEventListener?.('change', apply);
   }, []);
   const [level, setLevel] = useState<'root' | 'edit' | 'category' | 'theme' | 'account' | 'color'>('root');
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [confirmReset, setConfirmReset] = useState(false);
   const [activeCategory, setActiveCategory] = useState<CatalogItem['categoria'] | null>(null);
   const [rotation, setRotation] = useState(0);
   const [dragging, setDragging] = useState(false);
@@ -157,6 +160,13 @@ export function RadialWheelMenu({ onOpenLibrary, onOpenCalendar, onOpenAccount, 
     }
     if (level === 'edit') {
       if (selectedDef) {
+        if (confirmDelete) {
+          return [
+            { id: 'delete-confirm', label: 'Confirmar', icon: Trash2, kind: 'action' },
+            { id: 'delete-cancel', label: 'Cancelar', icon: X, kind: 'action' },
+            { id: 'done', label: 'Listo', icon: Check, kind: 'action' },
+          ];
+        }
         const actions: MenuItem[] = [
           { id: 'move', label: 'Mover', icon: Move, kind: 'action' },
           { id: 'rotate', label: 'Rotar 90°', icon: RotateCw, kind: 'action' },
@@ -164,14 +174,24 @@ export function RadialWheelMenu({ onOpenLibrary, onOpenCalendar, onOpenAccount, 
         if (selectedDef.colorVariants && selectedDef.colorVariants.length > 0) {
           actions.push({ id: 'color', label: 'Color', icon: Paintbrush, kind: 'action' });
         }
+        if (selected?.type === 'biblioteca') {
+          actions.push({ id: 'estilo', label: 'Estilo', icon: Paintbrush, kind: 'action' });
+        }
         actions.push(
           { id: 'delete', label: 'Quitar', icon: Trash2, kind: 'action' },
           { id: 'done', label: 'Listo', icon: Check, kind: 'action' },
         );
         return actions;
       }
+      if (confirmReset) {
+        return [
+          { id: 'reset-confirm', label: 'Confirmar', icon: RotateCcw, kind: 'action' },
+          { id: 'reset-cancel', label: 'Cancelar', icon: X, kind: 'action' },
+        ];
+      }
       return [
         { id: 'shop', label: 'Tienda', icon: ShoppingBag, kind: 'action' },
+        { id: 'estilo', label: 'Estilo', icon: Paintbrush, kind: 'action' },
         { id: 'reset', label: 'Reiniciar', icon: RotateCcw, kind: 'action' },
         { id: 'luz', label: 'Luz', icon: SunMoon, kind: 'action' },
         { id: 'superficies', label: 'Pared y piso', icon: Paintbrush, kind: 'action' },
@@ -187,7 +207,7 @@ export function RadialWheelMenu({ onOpenLibrary, onOpenCalendar, onOpenAccount, 
       }));
     }
     return rootItems;
-  }, [focusMode, level, activeCategory, selectedDef, rootItems, menuHand]);
+  }, [focusMode, level, activeCategory, selectedDef, selected, confirmDelete, confirmReset, rootItems, menuHand]);
 
   const visible = useMemo(() => {
     const list = currentItems;
@@ -198,6 +218,7 @@ export function RadialWheelMenu({ onOpenLibrary, onOpenCalendar, onOpenAccount, 
   }, [currentItems, rotation]);
 
   useEffect(() => { setRotation(0); setMobileIndex(0); }, [level, focusMode, activeCategory, selectedId]);
+  useEffect(() => { if (!selectedId) setConfirmDelete(false); }, [selectedId]);
 
   const forceOpen = focusMode !== 'none';
   const isOpen = open || forceOpen;
@@ -214,8 +235,8 @@ export function RadialWheelMenu({ onOpenLibrary, onOpenCalendar, onOpenAccount, 
     level === 'color' ? 'Color' :
     'Menú';
 
-  function closeAll() { setOpen(false); setLevel('root'); setActiveCategory(null); setRotation(0); }
-  function closeToEdit() { setOpen(false); setLevel('edit'); setActiveCategory(null); setRotation(0); }
+  function closeAll() { setOpen(false); setLevel('root'); setActiveCategory(null); setRotation(0); setConfirmDelete(false); setConfirmReset(false); }
+  function closeToEdit() { setOpen(false); setLevel('edit'); setActiveCategory(null); setRotation(0); setConfirmDelete(false); setConfirmReset(false); }
   function goBack() {
     if (focusMode !== 'none') { setFocusMode('none'); return; }
     if (level === 'color' || level === 'theme' || level === 'category') { setLevel('edit'); setActiveCategory(null); return; }
@@ -261,13 +282,14 @@ export function RadialWheelMenu({ onOpenLibrary, onOpenCalendar, onOpenAccount, 
       if (item.id === 'move') { startMoveSelected(); closeAll(); return; }
       if (item.id === 'rotate') { rotateSelected(); return; }
       if (item.id === 'color') { setLevel('color'); return; }
-      if (item.id === 'delete') { removeSelected(); return; }
-      if (item.id === 'done') { selectItem(null); setLevel('edit'); return; }
-      if (item.id === 'reset') {
-        const ok = window.confirm('¿Reiniciar la habitación a su estado inicial? Se perderán los cambios actuales.');
-        if (ok) { resetRoom(); closeAll(); }
-        return;
-      }
+      if (item.id === 'estilo') { onOpenStyles(); closeAll(); return; }
+      if (item.id === 'delete') { setConfirmDelete(true); return; }
+      if (item.id === 'delete-cancel') { setConfirmDelete(false); return; }
+      if (item.id === 'delete-confirm') { setConfirmDelete(false); removeSelected(); return; }
+      if (item.id === 'done') { selectItem(null); setConfirmDelete(false); setLevel('edit'); return; }
+      if (item.id === 'reset') { setConfirmReset(true); return; }
+      if (item.id === 'reset-cancel') { setConfirmReset(false); return; }
+      if (item.id === 'reset-confirm') { setConfirmReset(false); resetRoom(); closeAll(); return; }
       if (item.id === 'cal-prev' || item.id === 'cal-next' || item.id === 'cal-today' || item.id === 'cal-add' || item.id === 'cal-plan') {
         window.dispatchEvent(new CustomEvent('calendar-action', { detail: item.id }));
         if (item.id === 'cal-add' || item.id === 'cal-plan') closeAll();

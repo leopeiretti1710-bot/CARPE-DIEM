@@ -387,6 +387,7 @@ export default function RoomApp() {
             onOpenAccount={() => { setPanel((p) => p === 'cuenta' ? null : 'cuenta'); }}
             onOpenShop={() => openShop('todo')}
             onOpenSurfaces={() => openShop('superficies')}
+            onOpenStyles={() => openShop('estilos-biblioteca')}
             hidden={shopOpen}
           />
         )}

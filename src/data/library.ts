@@ -33,7 +33,16 @@ export type LibraryBook = {
   display_mode: DisplayMode;
   status: BookStatus;
   rating: number | null;
+  /** Legacy: índice de ranura 0..15; se mantiene por compatibilidad. */
   shelf_position: number;
+  /** Fila del estante (0-based) según el estilo activo. */
+  shelf?: number | null;
+  /** Posición horizontal continua en metros, relativa al centro del estante. */
+  shelf_x?: number | null;
+  /** Inclinación suave del libro apoyado, en grados. */
+  tilt_deg?: number | null;
+  /** Legacy: índice dentro de la fila. */
+  slot_index?: number | null;
   width_cm: number | null;
   height_cm: number | null;
   thickness_cm: number | null;
@@ -122,6 +131,9 @@ export function emptyBook(userId: string): LibraryBook {
     status: 'por_leer',
     rating: null,
     shelf_position: 0,
+    shelf: 0,
+    shelf_x: null,
+    tilt_deg: 0,
     width_cm: null,
     height_cm: null,
     thickness_cm: null,
@@ -142,8 +154,8 @@ export function localUserId(): string {
 
 
 export const DEMO_BOOKS: LibraryBook[] = [
-  { ...emptyBook('demo'), id: 'demo-1', title: 'La casa luminosa', author: 'Ana F. R?os', status: 'leyendo', display_mode: 'spine', shelf_position: 0, notes: 'Un libro de ejemplo para probar la biblioteca.', page_count: 224 },
-  { ...emptyBook('demo'), id: 'demo-2', title: 'Taller de cer?mica', author: 'M. Soler', status: 'por_leer', display_mode: 'spine', shelf_position: 1, notes: '', page_count: 160 },
-  { ...emptyBook('demo'), id: 'demo-3', title: 'Diario de viaje', author: 'L. Pereyra', status: 'leido', display_mode: 'spine', shelf_position: 2, notes: '', page_count: 312 },
-  { ...emptyBook('demo'), id: 'demo-4', title: 'Cocina de estaci?n', author: 'J. Molina', status: 'por_leer', display_mode: 'spine', shelf_position: 3, notes: '', page_count: 198 },
+  { ...emptyBook('demo'), id: 'demo-1', title: 'La casa luminosa', author: 'Ana F. R?os', status: 'leyendo', display_mode: 'spine', shelf_position: 0, shelf: 0, shelf_x: -0.62, notes: 'Un libro de ejemplo para probar la biblioteca.', page_count: 224 },
+  { ...emptyBook('demo'), id: 'demo-2', title: 'Taller de cer?mica', author: 'M. Soler', status: 'por_leer', display_mode: 'spine', shelf_position: 1, shelf: 0, shelf_x: -0.4, notes: '', page_count: 160 },
+  { ...emptyBook('demo'), id: 'demo-3', title: 'Diario de viaje', author: 'L. Pereyra', status: 'leido', display_mode: 'spine', shelf_position: 8, shelf: 1, shelf_x: -0.54, notes: '', page_count: 312 },
+  { ...emptyBook('demo'), id: 'demo-4', title: 'Cocina de estaci?n', author: 'J. Molina', status: 'por_leer', display_mode: 'spine', shelf_position: 9, shelf: 1, shelf_x: -0.31, notes: '', page_count: 198 },
 ];

@@ -3,6 +3,7 @@ import { CATALOG_BY_ID, type CatalogItem } from '../data/catalog';
 import { getCurrentUserId, getSupabase } from '../lib/supabase';
 import { LEFT_WINDOW_CELLS } from '../data/scenery';
 import { DEFAULT_SURFACES, normalizeSurfaces, type RoomSurfaces } from '../data/roomSurfaces';
+import { isBookshelfStyleId, type BookshelfStyleId } from '../data/bookshelfStyles';
 import { STARTER_ROOM } from '../data/starterRoom';
 import { localDateKey, localMonthKey } from '../lib/calendarTexture';
 import {
@@ -26,6 +27,8 @@ export type PlacedFurniture = {
   z: number;
   rotation: Rotation;
   colorVariant?: string;
+  bookshelfStyle?: BookshelfStyleId;
+  bookshelfColor?: string;
   parentId?: string;
   surfaceOffsetX?: number;
   surfaceOffsetZ?: number;
@@ -81,6 +84,7 @@ type RoomState = {
   rotateSelected: () => void;
   removeSelected: () => void;
   setSelectedColor: (variant: string) => void;
+  setBookshelfStyle: (styleId: BookshelfStyleId, color?: string) => void;
   resetRoom: () => void;
 };
 
@@ -150,6 +154,11 @@ function makeId(type: string): string {
   return `${type}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
+function primaryBookshelfStyle(items: PlacedFurniture[]): BookshelfStyleId | null {
+  const found = items.find((i) => i.type === 'biblioteca' && isBookshelfStyleId(i.bookshelfStyle));
+  return found?.bookshelfStyle ?? null;
+}
+
 async function syncRoomItemsToCloud(
   items: PlacedFurniture[],
   theme: LightTheme,
@@ -179,6 +188,7 @@ async function syncRoomItemsToCloud(
       back_wall_color: surfaces.backWall.color,
       curtain_color: surfaces.curtainColor,
       window_frame: surfaces.windowFrame,
+      bookshelf_style: primaryBookshelfStyle(items),
       updated_at: new Date().toISOString(),
     }).eq('id', roomId).eq('user_id', uid);
     await sb.from('room_items').delete().eq('user_id', uid).eq('room_id', roomId);
@@ -192,6 +202,7 @@ async function syncRoomItemsToCloud(
       z: i.z,
       rotation: i.rotation,
       color_variant: i.colorVariant ?? null,
+      bookshelf_style: i.type === 'biblioteca' ? (i.bookshelfStyle ?? null) : null,
       parent_item_id: null as string | null,
       surface_offset_x: i.surfaceOffsetX ?? null,
       surface_offset_z: i.surfaceOffsetZ ?? null,
@@ -571,6 +582,19 @@ export const useRoomStore = create<RoomState>((set, get) => ({
     const { selectedId, items, lightTheme, menuHand } = get();
     if (!selectedId) return;
     const nextItems = items.map((i) => (i.id === selectedId ? { ...i, colorVariant: variant } : i));
+    set({ items: nextItems });
+    persistState({ items: nextItems, lightTheme, menuHand, surfaces: get().surfaces });
+    void syncRoomItemsToCloud(nextItems, lightTheme, get().surfaces);
+  },
+
+  setBookshelfStyle: (styleId, color) => {
+    if (!isBookshelfStyleId(styleId)) return;
+    const { items, lightTheme, menuHand } = get();
+    const nextItems = items.map((i) =>
+      i.type === 'biblioteca'
+        ? { ...i, bookshelfStyle: styleId, bookshelfColor: color ?? i.bookshelfColor, colorVariant: color ?? i.colorVariant }
+        : i,
+    );
     set({ items: nextItems });
     persistState({ items: nextItems, lightTheme, menuHand, surfaces: get().surfaces });
     void syncRoomItemsToCloud(nextItems, lightTheme, get().surfaces);

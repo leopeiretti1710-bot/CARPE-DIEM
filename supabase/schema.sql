@@ -83,6 +83,7 @@ alter table public.rooms add column if not exists back_wall_style text;
 alter table public.rooms add column if not exists back_wall_color text;
 alter table public.rooms add column if not exists curtain_color text;
 alter table public.rooms add column if not exists window_frame text;
+alter table public.rooms add column if not exists bookshelf_style text;
 
 alter table public.rooms enable row level security;
 
@@ -119,6 +120,7 @@ alter table public.room_items add column if not exists color_variant text;
 alter table public.room_items add column if not exists parent_item_id uuid references public.room_items(id) on delete cascade;
 alter table public.room_items add column if not exists surface_offset_x numeric;
 alter table public.room_items add column if not exists surface_offset_z numeric;
+alter table public.room_items add column if not exists bookshelf_style text;
 alter table public.room_items add column if not exists created_at timestamptz not null default now();
 alter table public.room_items add column if not exists updated_at timestamptz not null default now();
 
@@ -190,6 +192,10 @@ alter table public.books add column if not exists display_mode text default 'spi
 alter table public.books add column if not exists status text default 'por_leer';
 alter table public.books add column if not exists rating int;
 alter table public.books add column if not exists shelf_position int default 0;
+alter table public.books add column if not exists shelf int;
+alter table public.books add column if not exists shelf_x numeric;
+alter table public.books add column if not exists tilt_deg numeric not null default 0;
+alter table public.books add column if not exists slot_index int;
 alter table public.books add column if not exists width_cm numeric;
 alter table public.books add column if not exists height_cm numeric;
 alter table public.books add column if not exists thickness_cm numeric;
