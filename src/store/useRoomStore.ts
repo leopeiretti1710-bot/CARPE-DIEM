@@ -629,17 +629,7 @@ export function getThemeBackground(theme: LightTheme): string {
   }
 }
 
-export function getThemeLabel(theme: LightTheme): string {
-  switch (theme) {
-    case 'tarde':
-      return 'Tarde cálida';
-    case 'noche':
-      return 'Noche';
-    case 'dia':
-    default:
-      return 'Día suave';
-  }
-}
+
 
 
 

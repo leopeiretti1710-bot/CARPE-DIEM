@@ -342,15 +342,6 @@ function quadAverageSides(quad: Quad): { avgWidth: number; avgHeight: number } {
   };
 }
 
-export function quadToAspectRatio(quad: Quad): number {
-  const { avgWidth, avgHeight } = quadAverageSides(quad);
-  if (avgHeight < 1e-6) {
-    return 1;
-  }
-  const ratio = avgWidth / avgHeight;
-  return ratio > 0 ? ratio : 1;
-}
-
 /**
  * Output size proportional to the real pixel lengths of the quad's opposite sides,
  * scaled so the longest side never exceeds maxSide (1024 by default), keeping aspect.

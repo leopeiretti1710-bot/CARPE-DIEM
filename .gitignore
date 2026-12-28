@@ -28,3 +28,7 @@ pnpm-debug.log*
 _assets/
 *.zip
 kenney_furniture-kit/
+
+# Archivos temporales de diagnóstico / smoke tests
+.tmp-*
+tmp-smoke-*

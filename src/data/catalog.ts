@@ -123,10 +123,3 @@ export const CATALOG: CatalogItem[] = [
 ];
 
 export const CATALOG_BY_ID = Object.fromEntries(CATALOG.map((i) => [i.id, i])) as Record<CatalogItem['id'], CatalogItem>;
-export const CATALOG_CATEGORIES: { id: FurnitureCategory; label: string }[] = [
-  { id: 'funcionales', label: 'Funcionales' },
-  { id: 'mobiliario', label: 'Mobiliario' },
-  { id: 'escritorio', label: 'Escritorio' },
-  { id: 'pared', label: 'Pared' },
-  { id: 'decoracion', label: 'Decoración' },
-];

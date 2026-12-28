@@ -88,16 +88,6 @@ export function getPlacementWorldPosition(placement: GridPlacement, item: Catalo
   return [center[0], WALL_MOUNT_Y, -HALF_ROOM + 0.05];
 }
 
-export function worldToCell(pointX: number, pointZ: number): { x: number; z: number } {
-  const x = Math.floor((pointX + HALF_ROOM) / CELL_SIZE);
-  const z = Math.floor((pointZ + HALF_ROOM) / CELL_SIZE);
-  return { x, z };
-}
-
-export function clampCell(value: number): number {
-  return Math.max(0, Math.min(GRID_SIZE - 1, value));
-}
-
 export function snapPlacementToGrid(
   pointX: number,
   pointZ: number,
@@ -115,9 +105,4 @@ export function snapPlacementToGrid(
     z,
     rotation,
   };
-}
-
-export function formatCellLabel(x: number, z: number): string {
-  const col = String.fromCharCode(65 + x);
-  return `${col}${z + 1}`;
 }

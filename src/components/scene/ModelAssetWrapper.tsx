@@ -163,8 +163,3 @@ export function ModelAssetWrapper(props: Props) {
     </ModelErrorBoundary>
   );
 }
-
-// Preload helper for common models
-export function preloadModel(path: string) {
-  useGLTF.preload(path);
-}
