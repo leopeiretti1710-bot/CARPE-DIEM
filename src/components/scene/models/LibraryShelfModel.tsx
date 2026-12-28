@@ -35,7 +35,7 @@ const BOOK_Z = 0.05;
 const LONG_PRESS_MS = 350;
 const TAP_MAX_MS = 300;
 const DRAG_SCALE = 1.05;
-const noRaycast = () => {};
+const noRaycast = () => null;
 
 /** Captura el puntero en el sistema de eventos de R3F (no solo en el canvas DOM). */
 function capturePointer(e: ThreeEvent<PointerEvent>) {
@@ -262,7 +262,7 @@ function BookMesh({
       onPointerCancel={() => { clearLongPress(); downRef.current = null; }}
       onDoubleClick={(e) => { if (interactive) e.stopPropagation(); }}
     >
-      <mesh castShadow receiveShadow>
+      <mesh>
         <boxGeometry args={args} />
         <meshStandardMaterial attach="material-0" color={materialColor} roughness={0.78} metalness={0.04} map={negativeX} />
         <meshStandardMaterial attach="material-1" color={materialColor} roughness={0.78} metalness={0.04} map={positiveX} />
@@ -295,10 +295,12 @@ function ShelfFrame({
   night?: boolean;
 }) {
   const variant = style.colorVariants.find((v) => v.id === color) ?? style.colorVariants[0];
-  const baseWood = ghost ? '#C79F80' : (variant?.tint ?? '#C79F80');
+  const baseWood = ghost ? '#B8875E' : (variant?.tint ?? '#B8875E');
   const wood = ghost ? (valid ? '#D8F2D8' : '#F2CFCF') : tintColor(baseWood, null);
-  const woodDark = ghost ? (valid ? '#C5E6C5' : '#E6BDBD') : `#${new THREE.Color(baseWood).multiplyScalar(0.78).getHexString()}`;
+  const woodDark = ghost ? (valid ? '#C5E6C5' : '#E6BDBD') : `#${new THREE.Color(baseWood).multiplyScalar(0.86).getHexString()}`;
   const inner = ghost ? (valid ? '#E9F7E9' : '#F8E7E7') : `#${new THREE.Color(baseWood).lerp(new THREE.Color('#FFF8EE'), 0.34).getHexString()}`;
+  // Respaldo profundo (#82593B en Roble natural) para contraste cálido detrás de los lomos.
+  const classicBack = `#${new THREE.Color(baseWood).multiplyScalar(0.72).getHexString()}`;
   const metal = style.id === 'ladder';
   const frameColor = metal ? (color === 'dorado' ? '#C9A45C' : '#4A4A50') : wood;
   const frameDark = metal ? (color === 'dorado' ? '#A38042' : '#33343A') : woodDark;
@@ -311,7 +313,7 @@ function ShelfFrame({
     const width = level.segments[level.segments.length - 1].maxX - level.segments[0].minX + 0.1;
     const y = level.y - boardThickness / 2;
     return (
-      <RoundedBox key={`board-${i}`} args={[width, boardThickness, style.innerDepth + 0.14]} radius={0.012} smoothness={4} position={[0, y, 0.01]} castShadow receiveShadow>
+      <RoundedBox key={`board-${i}`} args={[width, boardThickness, style.innerDepth + 0.14]} radius={0.012} smoothness={4} position={[0, y, 0.01]}>
         <meshStandardMaterial color={metal ? wood : frameColor} roughness={metal ? 0.42 : 0.74} metalness={metal ? 0.55 : 0.04} />
       </RoundedBox>
     );
@@ -323,7 +325,7 @@ function ShelfFrame({
         <boxGeometry args={[style.innerWidth, 0.008, 0.012]} />
         <meshBasicMaterial color="#FFD3A1" transparent opacity={0.85} />
       </mesh>
-      <pointLight color="#FFD3A1" intensity={1.1} distance={1.7} decay={2} position={[0, -0.07, 0.08]} />
+      <pointLight color="#FFD3A1" intensity={style.id === 'classic' ? 0.7 : 1.1} distance={1.7} decay={2} position={[0, -0.07, 0.08]} />
     </group>
   ));
 
@@ -331,52 +333,65 @@ function ShelfFrame({
     <group>
       {/* Respaldo enrasado contra la pared. */}
       {style.id !== 'ladder' && (
-        <RoundedBox args={[style.innerWidth + 0.14, height - 0.08, 0.12]} radius={0.02} smoothness={4} position={[0, height / 2, -style.innerDepth / 2 - 0.04]} receiveShadow>
-          <meshStandardMaterial color={inner} roughness={0.84} />
+        <RoundedBox args={[style.innerWidth + 0.14, height - 0.08, 0.12]} radius={0.02} smoothness={4} position={[0, height / 2, -style.innerDepth / 2 - 0.04]}>
+          <meshStandardMaterial color={style.id === 'classic' ? classicBack : inner} roughness={0.88} />
         </RoundedBox>
       )}
 
       {style.id === 'classic' && (
         <>
-          <RoundedBox args={[halfW * 2 + 0.06, 0.06, style.innerDepth + 0.2]} radius={0.02} smoothness={4} position={[0, topY, 0]} castShadow receiveShadow>
-            <meshStandardMaterial color={woodDark} roughness={0.76} />
+          {/* Cornisa superior escalonada con leve vuelo al frente y costados. */}
+          <RoundedBox args={[halfW * 2 + 0.04, 0.035, style.innerDepth + 0.16]} radius={0.012} smoothness={4} position={[0, topY - 0.02, 0.01]}>
+            <meshStandardMaterial color={woodDark} roughness={0.74} />
           </RoundedBox>
+          <RoundedBox args={[halfW * 2 + 0.12, 0.055, style.innerDepth + 0.24]} radius={0.016} smoothness={4} position={[0, topY + 0.028, 0.01]}>
+            <meshStandardMaterial color={wood} roughness={0.72} />
+          </RoundedBox>
+          <RoundedBox args={[halfW * 2 + 0.18, 0.04, style.innerDepth + 0.3]} radius={0.014} smoothness={4} position={[0, topY + 0.075, 0.01]}>
+            <meshStandardMaterial color={woodDark} roughness={0.7} />
+          </RoundedBox>
+
+          {/* Pilastras laterales verticales con bisel frontal leve. */}
           {[-halfW, halfW].map((x) => (
-            <RoundedBox key={x} args={[0.09, height, style.innerDepth + 0.16]} radius={0.02} smoothness={4} position={[x, height / 2, 0]} castShadow receiveShadow>
-              <meshStandardMaterial color={woodDark} roughness={0.74} />
-            </RoundedBox>
+            <group key={x}>
+              <RoundedBox args={[0.09, height - 0.06, style.innerDepth + 0.16]} radius={0.016} smoothness={4} position={[x, height / 2 + 0.03, 0.01]}>
+                <meshStandardMaterial color={woodDark} roughness={0.74} />
+              </RoundedBox>
+              <RoundedBox args={[0.028, height - 0.24, 0.022]} radius={0.008} smoothness={3} position={[x - Math.sign(x) * 0.018, height / 2, style.innerDepth / 2 + 0.1]}>
+                <meshStandardMaterial color={inner} roughness={0.76} />
+              </RoundedBox>
+            </group>
           ))}
-          <RoundedBox args={[halfW * 2 + 0.08, 0.12, style.innerDepth + 0.22]} radius={0.02} smoothness={4} position={[0, 0.08, 0]} castShadow receiveShadow>
+
+          {/* Zócalo inferior firme, apoyado sobre la madera del piso. */}
+          <RoundedBox args={[halfW * 2 + 0.1, 0.06, style.innerDepth + 0.24]} radius={0.014} smoothness={4} position={[0, 0.03, 0.01]}>
             <meshStandardMaterial color={woodDark} roughness={0.76} />
           </RoundedBox>
-          {[[-halfW + 0.12, -0.18], [halfW - 0.12, -0.18], [-halfW + 0.12, 0.18], [halfW - 0.12, 0.18]].map(([x, z], i) => (
-            <mesh key={i} position={[x, -0.02, z]} castShadow>
-              <cylinderGeometry args={[0.045, 0.055, 0.14, 16]} />
-              <meshStandardMaterial color={woodDark} roughness={0.7} />
-            </mesh>
-          ))}
+          <RoundedBox args={[halfW * 2 + 0.06, 0.09, style.innerDepth + 0.18]} radius={0.012} smoothness={4} position={[0, 0.105, 0.01]}>
+            <meshStandardMaterial color={wood} roughness={0.76} />
+          </RoundedBox>
         </>
       )}
 
       {style.id === 'arched' && (
         <>
           {/* Arco superior en crema/roble claro con laterales finos y patas estilizadas. */}
-          <mesh position={[0, topY - 0.42, 0.02]} rotation={[0, 0, 0]} castShadow>
+          <mesh position={[0, topY - 0.42, 0.02]} rotation={[0, 0, 0]}>
             <torusGeometry args={[halfW - 0.02, 0.055, 12, 40, Math.PI]} />
             <meshStandardMaterial color={frameColor} roughness={0.72} />
           </mesh>
           {[-halfW + 0.02, halfW - 0.02].map((x) => (
             <group key={x}>
-              <RoundedBox args={[0.06, topY - 0.4, style.innerDepth + 0.12]} radius={0.015} smoothness={4} position={[x, (topY - 0.4) / 2, 0]} castShadow receiveShadow>
+              <RoundedBox args={[0.06, topY - 0.4, style.innerDepth + 0.12]} radius={0.015} smoothness={4} position={[x, (topY - 0.4) / 2, 0]}>
                 <meshStandardMaterial color={frameColor} roughness={0.72} />
               </RoundedBox>
-              <mesh position={[x, 0.08, 0]} castShadow>
+              <mesh position={[x, 0.08, 0]}>
                 <cylinderGeometry args={[0.028, 0.036, 0.16, 12]} />
                 <meshStandardMaterial color={frameDark} roughness={0.7} />
               </mesh>
             </group>
           ))}
-          <RoundedBox args={[style.innerWidth + 0.1, 0.06, style.innerDepth + 0.14]} radius={0.015} smoothness={4} position={[0, 0.02, 0]} castShadow receiveShadow>
+          <RoundedBox args={[style.innerWidth + 0.1, 0.06, style.innerDepth + 0.14]} radius={0.015} smoothness={4} position={[0, 0.02, 0]}>
             <meshStandardMaterial color={frameDark} roughness={0.74} />
           </RoundedBox>
         </>
@@ -386,18 +401,18 @@ function ShelfFrame({
         <>
           {[-1, 1].map((side) => (
             <group key={side}>
-              <mesh position={[side * (halfW - 0.06), height / 2, -0.06]} rotation={[0.16, 0, 0]} castShadow>
+              <mesh position={[side * (halfW - 0.06), height / 2, -0.06]} rotation={[0.16, 0, 0]}>
                 <boxGeometry args={[0.045, height, 0.045]} />
                 <meshStandardMaterial color={frameDark} metalness={0.6} roughness={0.4} />
               </mesh>
-              <mesh position={[side * (halfW - 0.06), height / 2, 0.16]} rotation={[-0.16, 0, 0]} castShadow>
+              <mesh position={[side * (halfW - 0.06), height / 2, 0.16]} rotation={[-0.16, 0, 0]}>
                 <boxGeometry args={[0.045, height, 0.045]} />
                 <meshStandardMaterial color={frameColor} metalness={0.6} roughness={0.4} />
               </mesh>
             </group>
           ))}
           {[-1, 1].map((side) => (
-            <mesh key={`brace-${side}`} position={[side * (halfW - 0.06), 0.4, 0.05]} castShadow>
+            <mesh key={`brace-${side}`} position={[side * (halfW - 0.06), 0.4, 0.05]}>
               <boxGeometry args={[0.03, 0.03, 0.4]} />
               <meshStandardMaterial color={frameDark} metalness={0.6} roughness={0.4} />
             </mesh>
@@ -407,16 +422,16 @@ function ShelfFrame({
 
       {style.id === 'low_credenza' && (
         <>
-          <RoundedBox args={[halfW * 2 + 0.04, 0.07, style.innerDepth + 0.2]} radius={0.02} smoothness={4} position={[0, topY, 0]} castShadow receiveShadow>
+          <RoundedBox args={[halfW * 2 + 0.04, 0.07, style.innerDepth + 0.2]} radius={0.02} smoothness={4} position={[0, topY, 0]}>
             <meshStandardMaterial color={woodDark} roughness={0.72} />
           </RoundedBox>
           {[-halfW, halfW].map((x) => (
-            <RoundedBox key={x} args={[0.07, height, style.innerDepth + 0.14]} radius={0.015} smoothness={4} position={[x, height / 2, 0]} castShadow receiveShadow>
+            <RoundedBox key={x} args={[0.07, height, style.innerDepth + 0.14]} radius={0.015} smoothness={4} position={[x, height / 2, 0]}>
               <meshStandardMaterial color={frameColor} roughness={0.72} />
             </RoundedBox>
           ))}
           {[[-halfW + 0.1, -0.16], [halfW - 0.1, -0.16], [-halfW + 0.1, 0.16], [halfW - 0.1, 0.16]].map(([x, z], i) => (
-            <mesh key={i} position={[x, 0.05, z]} rotation={[z > 0 ? -0.08 : 0.08, 0, 0]} castShadow>
+            <mesh key={i} position={[x, 0.05, z]} rotation={[z > 0 ? -0.08 : 0.08, 0, 0]}>
               <cylinderGeometry args={[0.026, 0.038, 0.22, 12]} />
               <meshStandardMaterial color={frameDark} roughness={0.7} />
             </mesh>
@@ -426,11 +441,11 @@ function ShelfFrame({
 
       {style.id === 'modular_cubes' && (
         <>
-          <RoundedBox args={[halfW * 2 + 0.04, 0.06, style.innerDepth + 0.16]} radius={0.015} smoothness={4} position={[0, topY, 0]} castShadow receiveShadow>
+          <RoundedBox args={[halfW * 2 + 0.04, 0.06, style.innerDepth + 0.16]} radius={0.015} smoothness={4} position={[0, topY, 0]}>
             <meshStandardMaterial color={woodDark} roughness={0.74} />
           </RoundedBox>
           {[-halfW, halfW].map((x) => (
-            <RoundedBox key={x} args={[0.07, height, style.innerDepth + 0.14]} radius={0.015} smoothness={4} position={[x, height / 2, 0]} castShadow receiveShadow>
+            <RoundedBox key={x} args={[0.07, height, style.innerDepth + 0.14]} radius={0.015} smoothness={4} position={[x, height / 2, 0]}>
               <meshStandardMaterial color={frameDark} roughness={0.74} />
             </RoundedBox>
           ))}
@@ -442,14 +457,14 @@ function ShelfFrame({
                 radius={0.01}
                 smoothness={3}
                 position={[(level.segments[i].maxX + seg.minX) / 2, level.y + level.clearance / 2, 0]}
-                castShadow
-                receiveShadow
+               
+               
               >
                 <meshStandardMaterial color={frameColor} roughness={0.74} />
               </RoundedBox>
             )),
           )}
-          <RoundedBox args={[style.innerWidth + 0.14, 0.1, style.innerDepth + 0.16]} radius={0.015} smoothness={4} position={[0, 0.06, 0]} castShadow receiveShadow>
+          <RoundedBox args={[style.innerWidth + 0.14, 0.1, style.innerDepth + 0.16]} radius={0.015} smoothness={4} position={[0, 0.06, 0]}>
             <meshStandardMaterial color={frameDark} roughness={0.76} />
           </RoundedBox>
         </>
@@ -457,6 +472,77 @@ function ShelfFrame({
 
       {boards}
       {night && !ghost && leds}
+    </group>
+  );
+}
+
+/** Sombra de contacto ovalada y difusa bajo la huella de la biblioteca (sin shadow map). */
+function makeContactShadowTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.clearRect(0, 0, 256, 128);
+    ctx.save();
+    ctx.translate(128, 64);
+    ctx.scale(1, 0.5);
+    const g = ctx.createRadialGradient(0, 0, 12, 0, 0, 124);
+    g.addColorStop(0, 'rgba(70,45,32,0.20)');
+    g.addColorStop(0.55, 'rgba(70,45,32,0.12)');
+    g.addColorStop(1, 'rgba(70,45,32,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(0, 0, 124, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+/** Decoración cozy sobre la cornisa: fuera del área de libros y sin interceptar punteros. */
+function CorniceDecor({ style, night }: { style: BookshelfStyle; night: boolean }) {
+  const halfW = style.innerWidth / 2 + 0.07;
+  const topY = style.shelvesY[style.shelvesY.length - 1] + style.shelfClearance + 0.06;
+  const y = topY + 0.095;
+  return (
+    <group>
+      <group position={[-halfW + 0.12, y, 0.08]}>
+        <mesh raycast={noRaycast}>
+          <cylinderGeometry args={[0.055, 0.042, 0.08, 12]} />
+          <meshStandardMaterial color="#C87F62" roughness={0.82} />
+        </mesh>
+        {[[-0.03, 0.06, 0], [0.03, 0.07, 0.02], [0, 0.085, -0.025]].map(([x, dy, z], i) => (
+          <mesh key={i} position={[x, dy, z]} raycast={noRaycast}>
+            <sphereGeometry args={[0.036, 8, 8]} />
+            <meshStandardMaterial color={i % 2 ? '#7FAE7A' : '#94BE86'} roughness={0.86} />
+          </mesh>
+        ))}
+        {[0, 1].map((i) => (
+          <mesh key={i} position={[-0.11 - i * 0.02, -0.04 - i * 0.12, 0.02]} raycast={noRaycast}>
+            <sphereGeometry args={[0.028 - i * 0.006, 8, 8]} />
+            <meshStandardMaterial color="#88B582" roughness={0.86} />
+          </mesh>
+        ))}
+      </group>
+      <group position={[halfW - 0.16, y, 0.08]}>
+        <mesh position={[0, 0.015, 0]} raycast={noRaycast}>
+          <cylinderGeometry args={[0.05, 0.06, 0.03, 12]} />
+          <meshStandardMaterial color="#A3724B" roughness={0.7} />
+        </mesh>
+        <mesh position={[0, 0.09, 0]} raycast={noRaycast}>
+          <cylinderGeometry args={[0.042, 0.07, 0.12, 14, 1, true]} />
+          <meshStandardMaterial color={night ? '#FFE0B0' : '#F6E6D2'} roughness={0.85} side={THREE.DoubleSide} />
+        </mesh>
+        <mesh position={[0, 0.055, 0]} raycast={noRaycast}>
+          <sphereGeometry args={[0.02, 8, 8]} />
+          <meshBasicMaterial color={night ? '#FFD49A' : '#FFF3DE'} toneMapped={false} />
+        </mesh>
+        {night && <pointLight color="#FFD09A" intensity={0.32} distance={1.5} decay={2} position={[0, 0.05, 0.04]} />}
+      </group>
     </group>
   );
 }
@@ -485,6 +571,9 @@ export function LibraryShelfModel({ ghost = false, valid = true, colorVariant, b
   const ndc = useMemo(() => new THREE.Vector2(), []);
   const dragStartWorld = useRef<THREE.Vector3 | null>(null);
   const lastDeltaX = useRef(0);
+  const contactShadow = useMemo(makeContactShadowTexture, []);
+
+  useEffect(() => () => contactShadow.dispose(), [contactShadow]);
 
   useEffect(() => {
     if (focusMode !== 'biblioteca') { setHoveredId(null); setDraggingId(null); setDragOffset(null); setDragTarget(null); }
@@ -602,6 +691,16 @@ export function LibraryShelfModel({ ghost = false, valid = true, colorVariant, b
         color={bookshelfColor ?? colorVariant ?? storeColor}
         night={night && !ghost}
       />
+
+      {/* Sombra de contacto plana, apenas sobre el piso y dentro de la huella del mueble. */}
+      {!ghost && (
+        <mesh position={[0, 0.003, 0.04]} rotation={[-Math.PI / 2, 0, 0]} raycast={noRaycast}>
+          <planeGeometry args={[1.95, 0.88]} />
+          <meshBasicMaterial map={contactShadow} transparent depthWrite={false} />
+        </mesh>
+      )}
+
+      {!ghost && style.id === 'classic' && <CorniceDecor style={style} night={night} />}
 
       {/* Zonas interactivas invisibles: doble clic en espacio libre para agregar un libro. */}
       {!ghost && focusMode === 'biblioteca' && style.levels.map((level, row) =>

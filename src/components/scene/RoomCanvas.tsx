@@ -15,8 +15,8 @@ type Props = {
 };
 
 const BG_BY_THEME = {
-  dia: { center: '#F3FAF8', mid: '#DCEDEA', edge: '#BFD6D1' },      // teal suave
-  tarde: { center: '#FFF3E8', mid: '#F7DDCA', edge: '#EBC9B2' },    // durazno suave
+  dia: { center: '#FBF5EC', mid: '#EFE2D2', edge: '#D9C5B0' },      // crema cálido
+  tarde: { center: '#FFF1E2', mid: '#F6D9C1', edge: '#E7BEA3' },    // durazno suave
   noche: { center: '#2C3B63', mid: '#1E2948', edge: '#131A2E' },     // índigo lunar con degradado visible
 } as const;
 
@@ -55,16 +55,16 @@ function SceneBackground() {
 
 function Lights() {
   const theme = useRoomStore((s) => s.lightTheme);
-  // Luz difusa y pareja: sin sombras proyectadas ni reflejos duros sobre paredes, piso o papel.
+  // Luz difusa y pareja: sin shadow map ni reflejos duros; un relleno frontal suave da relieve limpio.
   const config = (() => {
     switch (theme) {
       case 'tarde':
-        return { ambient: 0.82, hemiSky: '#FFF2E4', hemiGround: '#D6B0A2', hemi: 0.62, dirColor: '#FFD6A8', dirIntensity: 0.38, dirPos: [-4, 5, 3] as [number, number, number] };
+        return { ambient: 0.78, hemiSky: '#FFF2E4', hemiGround: '#D6B0A2', hemi: 0.58, keyColor: '#FFD6A8', key: 0.36, keyPos: [-4, 5, 3] as [number, number, number], fillColor: '#FFE7CE', fill: 0.24 };
       case 'noche':
-        return { ambient: 0.68, hemiSky: '#C4D6FA', hemiGround: '#8778A8', hemi: 0.6, dirColor: '#C6D6FA', dirIntensity: 0.18, dirPos: [-3, 6, 4] as [number, number, number] };
+        return { ambient: 0.66, hemiSky: '#C4D6FA', hemiGround: '#8778A8', hemi: 0.6, keyColor: '#C6D6FA', key: 0.16, keyPos: [-3, 6, 4] as [number, number, number], fillColor: '#FFD8B4', fill: 0.28 };
       case 'dia':
       default:
-        return { ambient: 0.86, hemiSky: '#FFF9FC', hemiGround: '#D4BCD2', hemi: 0.66, dirColor: '#FFF6E8', dirIntensity: 0.36, dirPos: [-3, 6, 4] as [number, number, number] };
+        return { ambient: 0.82, hemiSky: '#FFF9F2', hemiGround: '#D8C4BA', hemi: 0.6, keyColor: '#FFF4E4', key: 0.32, keyPos: [-3, 6, 4] as [number, number, number], fillColor: '#FFF7EC', fill: 0.22 };
     }
   })();
 
@@ -72,10 +72,8 @@ function Lights() {
     <>
       <ambientLight intensity={config.ambient} />
       <hemisphereLight args={[config.hemiSky, config.hemiGround, config.hemi]} />
-      <directionalLight position={config.dirPos} intensity={config.dirIntensity} color={config.dirColor} />
-      {theme === 'noche' && (
-        <directionalLight position={[4, 3.2, 5]} intensity={0.26} color="#FFD8B4" />
-      )}
+      <directionalLight position={config.keyPos} intensity={config.key} color={config.keyColor} />
+      <directionalLight position={[3, 2.6, 6]} intensity={config.fill} color={config.fillColor} />
     </>
   );
 }
@@ -202,19 +200,18 @@ function CameraRig() {
       const lib = items.find((i) => i.type === 'biblioteca');
       if (lib) {
         const p = getPlacementWorldPosition(lib, CATALOG_BY_ID.biblioteca);
-        // encuadre completo: cornisa + patas + ancho total
-        const target = new THREE.Vector3(p[0], 1.0, p[2] + 0.2);
         const fov = THREE.MathUtils.degToRad((camera as THREE.PerspectiveCamera).fov);
-        const h = 2.05;
-        const w = 2.25;
+        // Biblioteca alta de 4 niveles: cornisa + zócalo + ancho total, vista 100% frontal.
+        const h = 2.55;
+        const w = 1.95;
         const distH = (h / 2) / Math.tan(fov / 2);
         const distW = (w / 2) / (Math.tan(fov / 2) * aspect);
-        // En PC desplazamos el encuadre hacia la izquierda/arriba para dejar libre el dock derecho.
-        const dist = Math.max(distH, distW) * (mobilePortrait ? 1.26 : 1.34);
-        const shiftX = mobilePortrait ? 0 : 0.52;
-        const liftY = mobilePortrait ? 0.16 : 0.06;
-        desiredTarget = new THREE.Vector3(p[0] + shiftX, target.y - liftY, target.z);
-        desiredPos = new THREE.Vector3(p[0] + shiftX, 1.05 - liftY, p[2] + dist);
+        const dist = Math.max(distH, distW) * (mobilePortrait ? 1.22 : 1.3);
+        const shiftX = mobilePortrait ? 0 : 0.48;
+        const y = 1.14 - (mobilePortrait ? 0.18 : 0);
+        // Cámara y target se trasladan igual: sigue siendo perpendicular y pos.y === target.y.
+        desiredTarget = new THREE.Vector3(p[0] + shiftX, y, p[2]);
+        desiredPos = new THREE.Vector3(p[0] + shiftX, y, p[2] + dist);
       }
     } else if (focusMode === 'calendario') {
       const cal = items.find((i) => i.type === 'calendario');
@@ -227,17 +224,17 @@ function CameraRig() {
         const w = dayView ? 1.35 : 1.75;
         const distH = (h / 2) / Math.tan(fov / 2);
         const distW = (w / 2) / (Math.tan(fov / 2) * aspect);
-        const dist = Math.max(distH, distW) * (mobilePortrait ? (dayView ? 1.1 : 1.36) : (dayView ? 1.14 : 1.42));
+        const dist = Math.max(distH, distW) * (mobilePortrait ? (dayView ? 1.1 : 1.34) : (dayView ? 1.12 : 1.38));
         const shift = mobilePortrait ? 0 : 0.46;
-        const liftY = mobilePortrait ? 0.16 : 0.06;
-        const yTarget = (dayView ? 1.05 : 1.08) - liftY;
-        const yPos = (dayView ? 1.08 : 1.16) - liftY;
+        const y = p[1] + (dayView ? 1.05 : 1.08) - (mobilePortrait ? 0.2 : 0);
         if (cal.rotation === 270 || cal.rotation === 90) {
-          desiredTarget = new THREE.Vector3(p[0] + 0.05, p[1] + yTarget, p[2] - shift);
-          desiredPos = new THREE.Vector3(p[0] + dist, p[1] + yPos, p[2] - shift);
+          // Pared izquierda: normal +X; correr cámara y target en -Z deja el calendario libre del dock.
+          desiredTarget = new THREE.Vector3(p[0], y, p[2] - shift);
+          desiredPos = new THREE.Vector3(p[0] + dist, y, p[2] - shift);
         } else {
-          desiredTarget = new THREE.Vector3(p[0] + shift, p[1] + yTarget, p[2] + 0.05);
-          desiredPos = new THREE.Vector3(p[0] + shift, p[1] + yPos, p[2] + dist);
+          // Pared trasera: normal +Z; correr cámara y target en +X deja el calendario libre del dock.
+          desiredTarget = new THREE.Vector3(p[0] + shift, y, p[2]);
+          desiredPos = new THREE.Vector3(p[0] + shift, y, p[2] + dist);
         }
       }
     }

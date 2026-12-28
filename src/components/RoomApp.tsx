@@ -1,4 +1,5 @@
 ﻿import { Component, Suspense, lazy, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { CalendarDays } from 'lucide-react';
 import { RadialWheelMenu } from './hud/RadialWheelMenu';
 import { getCurrentUserId } from '../lib/supabase';
 import { useRoomStore, getThemeBackground } from '../store/useRoomStore';
@@ -333,9 +334,18 @@ export default function RoomApp() {
         </div>
 
         {focusMode === 'none' && !inspectorBook && !scanner && !shopOpen && !panel && !ghost && (
-          <div className="top-safe pointer-events-none absolute left-4 top-4 z-10 rounded-2xl bg-white/72 px-3 py-2 shadow-sm backdrop-blur">
-            <p className="text-sm font-semibold text-[#6A5666]">Carpe diem</p>
-            <p className="text-[11px] text-[#8A7A86]">Aprovecha el día</p>
+          <div
+            className="top-safe pointer-events-none absolute left-3 top-3 z-10 flex items-center gap-2.5 rounded-2xl border border-[#D9CBB8] bg-[#FAF4EC] px-2.5 py-2 sm:left-4 sm:top-4 sm:px-3"
+            style={{ boxShadow: '0 2px 0 #CBBBA6' }}
+          >
+            <div className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#F3E4D0] text-[#3B2F2A]">
+              <CalendarDays size={19} strokeWidth={1.9} />
+              <span className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full border border-[#FAF4EC] bg-[#C96D52]" />
+            </div>
+            <div className="leading-tight">
+              <p className="text-[13px] font-bold text-[#3B2F2A] sm:text-sm">Carpe diem</p>
+              <p className="text-[10px] text-[#6D5D56] sm:text-[11px]">Aprovecha el día</p>
+            </div>
           </div>
         )}
 

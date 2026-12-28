@@ -128,8 +128,8 @@ function CalendarPaper({ ghost, valid, colorVariant }: { ghost?: boolean; valid?
         <meshStandardMaterial color={railColor} roughness={0.8} />
       </mesh>
 
-      {/* Soporte delgado pegado a la pared (sin repisa horizontal flotante). */}
-      <RoundedBox args={[0.1, 0.26, 0.04]} radius={0.016} smoothness={4} position={[0, 0.62, -0.03]} rotation={[-0.18, 0, 0]} raycast={noRaycast}>
+      {/* Soporte delgado pegado a la pared, recto y paralelo al plano del calendario. */}
+      <RoundedBox args={[0.1, 0.26, 0.04]} radius={0.016} smoothness={4} position={[0, 0.62, -0.03]} raycast={noRaycast}>
         <meshStandardMaterial color={supportColor} roughness={0.75} metalness={0.04} />
       </RoundedBox>
 

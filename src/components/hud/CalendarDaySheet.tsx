@@ -159,7 +159,7 @@ export function CalendarDaySheet() {
   };
 
   return (
-    <div className="h-full w-full overflow-hidden rounded-[24px]" style={{ ...glass.panel, animation: 'calendar-sheet-in 240ms ease-out both' }}>
+    <div className="h-full w-full overflow-hidden rounded-[24px]" style={{ ...glass.panel, transform: 'none', animation: 'none' }}>
       <div className="px-4 py-3" style={{ borderBottom: '1px solid rgba(255,255,255,0.45)', background: 'linear-gradient(180deg, rgba(255,252,248,0.55), rgba(255,252,248,0.10))' }}>
         <div className="flex items-center justify-between gap-2">
           <button type="button" onClick={() => setCalendarView('month')} className="min-h-[36px] rounded-xl px-3 text-xs font-semibold" style={glass.softBtn}>← Ver mes</button>
