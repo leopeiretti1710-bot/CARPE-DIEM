@@ -98,22 +98,29 @@ export function OnboardingTutorial({ onFinish, initialStep = 1 }: Props) {
       <div
         className={
           isMobile
-            ? 'pointer-events-auto absolute bottom-[calc(92px+env(safe-area-inset-bottom))] left-1/2 w-[calc(100vw-24px)] max-w-sm -translate-x-1/2 rounded-2xl px-3.5 py-3'
-            : 'pointer-events-auto absolute bottom-6 left-1/2 w-[420px] max-w-[calc(100vw-32px)] -translate-x-1/2 rounded-2xl p-4'
+            ? 'pointer-events-auto absolute bottom-[calc(92px+env(safe-area-inset-bottom))] left-1/2 w-[calc(100vw-24px)] max-w-sm -translate-x-1/2 rounded-[24px] px-4 py-3.5'
+            : 'pointer-events-auto absolute bottom-6 left-1/2 w-[430px] max-w-[calc(100vw-32px)] -translate-x-1/2 rounded-[24px] p-5'
         }
-        style={{ backgroundColor: '#FAF4EC', border: '1px solid #D9CBB8', boxShadow: '0 2px 0 #CBBBA6', color: '#3B2F2A' }}
+        style={{
+          background: 'linear-gradient(160deg, rgba(255,251,246,0.78), rgba(246,232,220,0.46))',
+          border: '1px solid rgba(255,255,255,0.68)',
+          boxShadow: '0 20px 48px rgba(74,52,38,0.18), inset 0 1px 0 rgba(255,255,255,0.9)',
+          backdropFilter: 'blur(20px)',
+          WebkitBackdropFilter: 'blur(20px)',
+          color: '#3B2F2A',
+        }}
       >
         <div className="flex items-center gap-2.5">
           <span
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl"
-            style={{ backgroundColor: '#F3E5D6', color: '#C96D52' }}
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl"
+            style={{ background: 'rgba(201,109,82,0.10)', border: '1px solid rgba(201,109,82,0.12)', color: '#C96D52' }}
           >
             <Icon size={19} />
           </span>
           <div className="min-w-0 flex-1">
             <h2 className="text-sm font-semibold leading-tight sm:text-base">{current.title}</h2>
           </div>
-          <span className="shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold" style={{ backgroundColor: '#F1E3D5', color: '#8A6A5A' }}>
+          <span className="shrink-0 rounded-full px-2.5 py-1 text-[11px] font-semibold" style={{ background: 'rgba(255,255,255,0.45)', border: '1px solid rgba(255,255,255,0.6)', color: '#8A6A5A' }}>
             {step}/{STEPS.length}
           </span>
         </div>
@@ -147,7 +154,7 @@ export function OnboardingTutorial({ onFinish, initialStep = 1 }: Props) {
                 type="button"
                 onClick={prev}
                 className="min-h-[44px] rounded-xl border px-3.5 text-xs font-semibold transition-transform active:scale-[0.99] motion-reduce:transition-none sm:text-sm"
-                style={{ backgroundColor: '#FFF9F3', borderColor: '#D9CBB8', color: '#3B2F2A' }}
+                style={{ background: 'rgba(255,255,255,0.45)', borderColor: 'rgba(255,255,255,0.65)', color: '#3B2F2A' }}
               >
                 Anterior
               </button>
@@ -155,8 +162,8 @@ export function OnboardingTutorial({ onFinish, initialStep = 1 }: Props) {
             <button
               type="button"
               onClick={next}
-              className="min-h-[44px] rounded-xl px-4 text-xs font-semibold transition-transform active:scale-[0.99] motion-reduce:transition-none sm:text-sm"
-              style={{ backgroundColor: '#C96D52', color: '#FFF8F3' }}
+              className="min-h-[44px] rounded-2xl px-4 text-xs font-semibold transition-transform hover:-translate-y-[1px] active:scale-[0.99] motion-reduce:transition-none sm:text-sm"
+              style={{ background: 'linear-gradient(135deg, #C96D52, #D8846B)', color: '#FFF8F3', boxShadow: '0 10px 20px rgba(201,109,82,0.22)' }}
             >
               {isLast ? 'Empezar' : 'Siguiente'}
             </button>

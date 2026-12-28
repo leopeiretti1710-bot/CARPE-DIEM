@@ -1,3 +1,4 @@
+import type { CSSProperties } from 'react';
 import { BookOpen, LogIn, UserPlus, X } from 'lucide-react';
 import { useAuthStore } from '../../store/useAuthStore';
 import { supabaseConfigured } from '../../lib/supabase';
@@ -12,59 +13,78 @@ export function AuthPanel({ onClose, onOpenTutorial }: { onClose: () => void; on
   const signIn = useAuthStore((s) => s.signIn);
   const signUp = useAuthStore((s) => s.signUp);
 
+  const panelStyle: CSSProperties = {
+    background: 'linear-gradient(160deg, rgba(255,251,246,0.78), rgba(246,232,220,0.46))',
+    border: '1px solid rgba(255,255,255,0.65)',
+    boxShadow: '0 24px 60px rgba(74,52,38,0.20), inset 0 1px 0 rgba(255,255,255,0.9)',
+    backdropFilter: 'blur(22px)',
+    WebkitBackdropFilter: 'blur(22px)',
+  };
+  const inputStyle: CSSProperties = {
+    background: 'rgba(255,255,255,0.45)',
+    border: '1px solid rgba(255,255,255,0.65)',
+    color: '#3B2F2A',
+  };
+
   return (
-    <div className="fixed inset-0 z-30 flex items-end justify-center bg-black/45 sm:items-center">
-      <div className="sheet-safe w-full max-w-md rounded-t-3xl bg-[#FBF7FA] p-5 shadow-2xl sm:rounded-3xl">
-        <div className="flex items-center">
-          <div>
-            <h2 className="text-lg font-bold text-[#4A3846]">Mi cuenta</h2>
-            <p className="text-xs text-[#8A7A86]">Sincronizá tu biblioteca y calendario</p>
+    <div className="fixed inset-0 z-30 flex items-end justify-center bg-black/25 backdrop-blur-[2px] sm:items-center" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="sheet-safe w-full max-w-md rounded-t-[28px] p-6 sm:rounded-[28px]" style={panelStyle}>
+        <div className="flex items-start gap-3">
+          <div className="min-w-0 flex-1">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.16em]" style={{ color: '#9A8478' }}>Tu espacio</p>
+            <h2 className="mt-1 text-[20px] font-semibold tracking-[-0.01em]" style={{ color: '#3B2F2A' }}>Mi cuenta</h2>
+            <p className="mt-1 text-xs" style={{ color: '#7A6257' }}>Sincronizá tu biblioteca y calendario en la nube.</p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="ml-auto flex h-11 w-11 items-center justify-center rounded-2xl bg-white text-[#6E5C69]"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full transition-transform hover:scale-[1.03] active:scale-[0.98]"
+            style={{ background: 'rgba(255,255,255,0.45)', border: '1px solid rgba(255,255,255,0.6)', color: '#6E5C69' }}
             aria-label="Cerrar cuenta"
           >
-            <X size={19} />
+            <X size={18} />
           </button>
         </div>
 
         {!supabaseConfigured && (
-          <p className="mt-4 rounded-xl bg-[#FFF4DE] px-3 py-2 text-xs leading-relaxed text-[#7A5A2E]">
-            Para iniciar sesión, agregá `PUBLIC_SUPABASE_URL` y `PUBLIC_SUPABASE_ANON_KEY` a un archivo
-            `.env` y reiniciá el servidor. Mientras tanto, la app funciona en modo local.
+          <p className="mt-4 rounded-2xl px-3 py-2.5 text-xs leading-relaxed" style={{ background: 'rgba(255,244,222,0.65)', border: '1px solid rgba(235,210,160,0.45)', color: '#7A5A2E' }}>
+            Para iniciar sesión, agregá <code>PUBLIC_SUPABASE_URL</code> y <code>PUBLIC_SUPABASE_ANON_KEY</code> en un archivo <code>.env</code> y reiniciá el servidor. Mientras tanto, la app funciona en modo local.
           </p>
         )}
 
-        <div className="mt-4 space-y-3">
-          <label className="block text-xs font-semibold text-[#8A7A86]">
-            Correo electrónico
+        <div className="mt-5 space-y-3">
+          <label className="block">
+            <span className="mb-1.5 block text-[11px] font-semibold uppercase tracking-[0.12em]" style={{ color: '#8A7568' }}>Correo electrónico</span>
             <input
               type="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               autoComplete="email"
-              className="mt-1 min-h-[44px] w-full rounded-xl border border-[#EADDE9] bg-white px-3 text-sm"
+              placeholder="tu@correo.com"
+              className="min-h-[48px] w-full rounded-2xl px-4 text-sm outline-none placeholder:text-[#B7A79B]"
+              style={inputStyle}
             />
           </label>
-          <label className="block text-xs font-semibold text-[#8A7A86]">
-            Contraseña
+          <label className="block">
+            <span className="mb-1.5 block text-[11px] font-semibold uppercase tracking-[0.12em]" style={{ color: '#8A7568' }}>Contraseña</span>
             <input
               type="password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               autoComplete="current-password"
-              className="mt-1 min-h-[44px] w-full rounded-xl border border-[#EADDE9] bg-white px-3 text-sm"
+              placeholder="••••••••"
+              className="min-h-[48px] w-full rounded-2xl px-4 text-sm outline-none placeholder:text-[#B7A79B]"
+              style={inputStyle}
             />
           </label>
-          {message && <p className="rounded-xl bg-[#F4EFF9] px-3 py-2 text-xs text-[#6B4F7C]">{message}</p>}
-          <div className="flex gap-2">
+          {message && <p className="rounded-2xl px-3 py-2.5 text-xs" style={{ background: 'rgba(255,255,255,0.5)', border: '1px solid rgba(255,255,255,0.6)', color: '#6B4F5A' }}>{message}</p>}
+          <div className="flex gap-2 pt-1">
             <button
               type="button"
               disabled={loading || !supabaseConfigured}
               onClick={() => void signIn()}
-              className="flex min-h-[48px] flex-1 items-center justify-center gap-2 rounded-2xl bg-[#2F6F6A] text-sm font-bold text-white disabled:opacity-50"
+              className="flex min-h-[48px] flex-1 items-center justify-center gap-2 rounded-2xl text-sm font-semibold text-white transition-transform hover:-translate-y-[1px] active:scale-[0.99] disabled:opacity-50"
+              style={{ background: 'linear-gradient(135deg, #C96D52, #D8846B)', boxShadow: '0 10px 20px rgba(201,109,82,0.22)' }}
             >
               <LogIn size={17} /> Ingresar
             </button>
@@ -72,7 +92,8 @@ export function AuthPanel({ onClose, onOpenTutorial }: { onClose: () => void; on
               type="button"
               disabled={loading || !supabaseConfigured}
               onClick={() => void signUp()}
-              className="flex min-h-[48px] flex-1 items-center justify-center gap-2 rounded-2xl bg-[#F4EFF9] text-sm font-bold text-[#6B4F7C] disabled:opacity-50"
+              className="flex min-h-[48px] flex-1 items-center justify-center gap-2 rounded-2xl text-sm font-semibold transition-transform hover:-translate-y-[1px] active:scale-[0.99] disabled:opacity-50"
+              style={{ ...inputStyle, color: '#5A433A' }}
             >
               <UserPlus size={17} /> Crear cuenta
             </button>
@@ -80,9 +101,10 @@ export function AuthPanel({ onClose, onOpenTutorial }: { onClose: () => void; on
           <button
             type="button"
             onClick={() => { onClose(); onOpenTutorial?.(); }}
-            className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-[#EADDE9] bg-white/70 text-xs font-semibold text-[#6E5C69]"
+            className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-2xl text-xs font-semibold transition-colors"
+            style={{ color: '#7A6257', background: 'transparent' }}
           >
-            <BookOpen size={15} /> Ver tutorial
+            <BookOpen size={15} /> Ver tutorial de bienvenida
           </button>
         </div>
       </div>

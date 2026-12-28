@@ -78,7 +78,7 @@ function normalizeIndex(i: number, len: number) {
 export function Mp3ClickWheel({
   items,
   title,
-  side,
+  side: _side,
   open,
   forceOpen,
   canGoBack,
@@ -203,9 +203,7 @@ export function Mp3ClickWheel({
   };
 
   const isOpen = open || forceOpen;
-  const sidePos = side === 'left'
-    ? { left: 'calc(12px + env(safe-area-inset-left))', right: 'auto' as const }
-    : { right: 'calc(12px + env(safe-area-inset-right))', left: 'auto' as const };
+  const sidePos = { left: '50%', right: 'auto' as const, transform: 'translateX(-50%)' };
 
   const wheelSize = 148;
   const centerSize = 64;
@@ -223,10 +221,15 @@ export function Mp3ClickWheel({
     const first = items[0];
     return (
       <div className="pointer-events-none absolute z-40" style={{ bottom: 'calc(16px + env(safe-area-inset-bottom))', ...sidePos }}>
-        <div className="relative flex flex-col" style={{ alignItems: side === 'left' ? 'flex-start' : 'flex-end' }}>
+        <div className="relative flex flex-col items-center">
           <span
-            className="pointer-events-none mb-2 whitespace-nowrap rounded-full px-3 py-1 text-[11px] font-semibold shadow-sm"
-            style={{ backgroundColor: '#FAF4EC', border: '1px solid #D9CBB8', color: '#3B2F2A', boxShadow: '0 2px 0 #CBBBA6' }}
+            className="pointer-events-none mb-2 whitespace-nowrap rounded-full px-3 py-1 text-[11px] font-semibold shadow-sm backdrop-blur-xl"
+            style={{
+              background: 'linear-gradient(135deg, rgba(255,252,248,0.66), rgba(255,241,232,0.34))',
+              border: '1px solid rgba(255,255,255,0.6)',
+              color: '#3B2F2A',
+              boxShadow: '0 8px 18px rgba(90,60,40,0.12), inset 0 1px 0 rgba(255,255,255,0.85)',
+            }}
           >
             {title === 'Menú' ? 'Menú' : title}
           </span>
@@ -255,7 +258,7 @@ export function Mp3ClickWheel({
 
   return (
     <div className="pointer-events-none absolute z-40" style={{ bottom: 'calc(16px + env(safe-area-inset-bottom))', ...sidePos }}>
-      <div className="pointer-events-auto flex flex-col gap-2" style={{ alignItems: side === 'left' ? 'flex-start' : 'flex-end' }}>
+      <div className="pointer-events-auto flex flex-col items-center gap-2">
         {/* Display recto: siempre visible cuando el aro está abierto, incluido focusMode */}
         <div
           className="flex items-center gap-2 rounded-2xl px-2.5 py-2 shadow-lg"
@@ -287,14 +290,14 @@ export function Mp3ClickWheel({
         {/* wheel: touch-action: none solo donde se arrastra */}
         <div
           ref={ringRef}
-          className="relative z-10 select-none rounded-full"
+          className="relative z-10 select-none rounded-full backdrop-blur-xl"
           style={{
             width: wheelSize,
             height: wheelSize,
             touchAction: 'none',
-            background: 'radial-gradient(circle at 35% 30%, #FAF4EC 0%, #EFE4D5 58%, #E5D7C6 100%)',
-            boxShadow: '0 10px 24px rgba(74,52,38,0.24), inset 0 1px 0 rgba(255,255,255,0.95), inset 0 -2px 6px rgba(160,130,100,0.18)',
-            border: '1px solid #D9CBB8',
+            background: 'linear-gradient(145deg, rgba(255,251,246,0.60), rgba(244,228,214,0.32))',
+            boxShadow: '0 16px 34px rgba(74,52,38,0.20), inset 0 1px 0 rgba(255,255,255,0.92), inset 0 -8px 18px rgba(201,154,125,0.10)',
+            border: '1px solid rgba(255,255,255,0.68)',
           }}
           onPointerDown={onRingPointerDown}
           onPointerMove={onRingPointerMove}
@@ -361,11 +364,12 @@ export function Mp3ClickWheel({
             style={{
               width: centerSize,
               height: centerSize,
-              backgroundColor: '#FAF6F1',
-              border: '1px solid #DCCEBE',
+              background: 'linear-gradient(180deg, rgba(255,250,244,0.82), rgba(247,233,220,0.52))',
+              border: '1px solid rgba(255,255,255,0.72)',
               color: '#3B2F2A',
               touchAction: 'manipulation',
-              boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.95), 0 2px 6px rgba(90,60,40,0.10)',
+              boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.95), 0 4px 10px rgba(90,60,40,0.12)',
+              backdropFilter: 'blur(8px)',
             }}
             aria-label={active ? 'Seleccionar ' + active.label : 'Seleccionar'}
             title={active ? 'Seleccionar ' + active.label : 'Seleccionar'}

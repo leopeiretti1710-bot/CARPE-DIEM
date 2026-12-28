@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { ChevronLeft, ChevronRight, Plus, Trash2 } from 'lucide-react';
 import { useLibraryStore } from '../../store/useLibraryStore';
 import { useRoomStore } from '../../store/useRoomStore';
@@ -116,7 +116,7 @@ export function CalendarDaySheet() {
   };
 
   const renderEvent = (ev: CalendarEvent) => (
-    <div key={ev.id} className="rounded-2xl border bg-white/90 px-3 py-2" style={{ borderColor: '#EADDD0' }}>
+    <div key={ev.id} className="rounded-2xl border bg-white/90 px-3 py-2" style={{ borderColor: 'rgba(255,255,255,0.55)', background: 'rgba(255,255,255,0.30)' }}>
       <div className="flex items-start gap-2">
         <input
           type="checkbox"
@@ -133,9 +133,9 @@ export function CalendarDaySheet() {
             style={{ color: ev.completed ? '#9A8C84' : '#3B2F2A', textDecoration: ev.completed ? 'line-through' : 'none' }}
           />
           <div className="mt-1 flex flex-wrap gap-1.5 text-[10px]" style={{ color: '#7A6257' }}>
-            <span className="rounded-full px-2 py-0.5" style={{ backgroundColor: '#F4EAE0' }}>{ev.event_time || 'Sin hora'}</span>
-            <span className="rounded-full px-2 py-0.5" style={{ backgroundColor: '#F4EAE0' }}>{blockLabel(ev.block_type)}</span>
-            <span className="rounded-full px-2 py-0.5" style={{ backgroundColor: '#F4EAE0' }}>{priorityLabel(ev.priority)}</span>
+            <span className="rounded-full px-2 py-0.5" style={{ backgroundColor: 'rgba(255,255,255,0.45)' }}>{ev.event_time || 'Sin hora'}</span>
+            <span className="rounded-full px-2 py-0.5" style={{ backgroundColor: 'rgba(255,255,255,0.45)' }}>{blockLabel(ev.block_type)}</span>
+            <span className="rounded-full px-2 py-0.5" style={{ backgroundColor: 'rgba(255,255,255,0.45)' }}>{priorityLabel(ev.priority)}</span>
           </div>
         </div>
         <button type="button" onClick={() => void deleteEvent(ev.id)} className="rounded-lg p-2" style={{ color: '#A05A4E' }} aria-label="Borrar">
@@ -145,29 +145,42 @@ export function CalendarDaySheet() {
     </div>
   );
 
+  const glass = {
+    panel: {
+      background: 'linear-gradient(160deg, rgba(255,251,246,0.80), rgba(246,232,220,0.50))',
+      border: '1px solid rgba(255,255,255,0.68)',
+      boxShadow: '0 20px 45px rgba(74,52,38,0.16), inset 0 1px 0 rgba(255,255,255,0.9)',
+      backdropFilter: 'blur(18px)',
+      WebkitBackdropFilter: 'blur(18px)',
+      color: '#3B2F2A',
+    } as CSSProperties,
+    softBtn: { background: 'rgba(255,255,255,0.45)', border: '1px solid rgba(255,255,255,0.6)', color: '#5A433A' } as CSSProperties,
+    field: { background: 'rgba(255,255,255,0.52)', border: '1px solid rgba(255,255,255,0.65)', color: '#3B2F2A' } as CSSProperties,
+  };
+
   return (
-    <div className="h-full w-full overflow-hidden rounded-[22px] border shadow-xl" style={{ backgroundColor: '#FAF4EC', borderColor: '#DCCBBB', color: '#3B2F2A', animation: 'calendar-sheet-in 240ms ease-out both' }}>
-      <div className="border-b px-3 py-3" style={{ borderColor: '#E7D9CB', background: 'linear-gradient(180deg,#F6ECE1,#FAF4EC)' }}>
+    <div className="h-full w-full overflow-hidden rounded-[24px]" style={{ ...glass.panel, animation: 'calendar-sheet-in 240ms ease-out both' }}>
+      <div className="px-4 py-3" style={{ borderBottom: '1px solid rgba(255,255,255,0.45)', background: 'linear-gradient(180deg, rgba(255,252,248,0.55), rgba(255,252,248,0.10))' }}>
         <div className="flex items-center justify-between gap-2">
-          <button type="button" onClick={() => setCalendarView('month')} className="min-h-[36px] rounded-xl px-2 text-xs font-semibold" style={{ backgroundColor: '#EFE3D5', color: '#5A433A' }}>← Ver mes</button>
+          <button type="button" onClick={() => setCalendarView('month')} className="min-h-[36px] rounded-xl px-3 text-xs font-semibold" style={glass.softBtn}>← Ver mes</button>
           <div className="flex items-center gap-1">
-            <button type="button" onClick={() => setCalendarCursor(shiftDate(selectedDate, -1))} className="flex h-9 w-9 items-center justify-center rounded-full" style={{ backgroundColor: '#EFE3D5', color: '#5A433A' }} aria-label="Día anterior"><ChevronLeft size={16} /></button>
-            <button type="button" onClick={() => setCalendarCursor(shiftDate(selectedDate, 1))} className="flex h-9 w-9 items-center justify-center rounded-full" style={{ backgroundColor: '#EFE3D5', color: '#5A433A' }} aria-label="Día siguiente"><ChevronRight size={16} /></button>
+            <button type="button" onClick={() => setCalendarCursor(shiftDate(selectedDate, -1))} className="flex h-9 w-9 items-center justify-center rounded-full" style={glass.softBtn} aria-label="Día anterior"><ChevronLeft size={16} /></button>
+            <button type="button" onClick={() => setCalendarCursor(shiftDate(selectedDate, 1))} className="flex h-9 w-9 items-center justify-center rounded-full" style={glass.softBtn} aria-label="Día siguiente"><ChevronRight size={16} /></button>
           </div>
         </div>
-        <p className="mt-2 text-[13px] font-bold leading-snug" style={{ color: '#3B2F2A' }}>{formatLongDate(selectedDate)}</p>
-        <div className="mt-2 flex gap-2">
-          <button type="button" onClick={() => setCalendarDayMode('quick')} className="min-h-[36px] rounded-xl px-3 text-xs font-semibold" style={{ backgroundColor: calendarDayMode === 'quick' ? '#C96D52' : '#EFE3D5', color: calendarDayMode === 'quick' ? '#FFF8F3' : '#5A433A' }}>Rápida</button>
-          <button type="button" onClick={() => setCalendarDayMode('plan')} className="min-h-[36px] rounded-xl px-3 text-xs font-semibold" style={{ backgroundColor: calendarDayMode === 'plan' ? '#C96D52' : '#EFE3D5', color: calendarDayMode === 'plan' ? '#FFF8F3' : '#5A433A' }}>Organizar día</button>
+        <p className="mt-2.5 text-[14px] font-semibold leading-snug tracking-[-0.01em]" style={{ color: '#3B2F2A' }}>{formatLongDate(selectedDate)}</p>
+        <div className="mt-2.5 flex gap-2">
+          <button type="button" onClick={() => setCalendarDayMode('quick')} className="min-h-[36px] rounded-xl px-3 text-xs font-semibold transition-all" style={calendarDayMode === 'quick' ? { background: 'linear-gradient(135deg, #C96D52, #D8846B)', color: '#FFF8F3', boxShadow: '0 8px 16px rgba(201,109,82,0.2)' } : glass.softBtn}>Rápida</button>
+          <button type="button" onClick={() => setCalendarDayMode('plan')} className="min-h-[36px] rounded-xl px-3 text-xs font-semibold transition-all" style={calendarDayMode === 'plan' ? { background: 'linear-gradient(135deg, #C96D52, #D8846B)', color: '#FFF8F3', boxShadow: '0 8px 16px rgba(201,109,82,0.2)' } : glass.softBtn}>Organizar día</button>
         </div>
       </div>
 
       <div className="h-[calc(100%-126px)] overflow-auto px-3 py-3">
         {calendarDayMode === 'quick' && (
-          <div className="space-y-2 rounded-2xl border bg-white/70 p-3" style={{ borderColor: '#EADDD0' }}>
+          <div className="space-y-2 rounded-2xl border bg-white/70 p-3" style={{ borderColor: 'rgba(255,255,255,0.55)', background: 'rgba(255,255,255,0.30)' }}>
             <div className="flex gap-2">
-              <input value={title} onChange={(e) => setTitle(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void submit(); } }} placeholder="Título..." className="min-h-[42px] flex-1 rounded-xl border px-3 text-sm outline-none" style={{ borderColor: '#E3D3C4', backgroundColor: '#FFFDF9' }} />
-              <button type="button" onClick={() => void submit()} className="inline-flex min-h-[42px] shrink-0 items-center gap-1 rounded-xl px-3 text-sm font-semibold transition-transform hover:brightness-105 active:scale-[0.98]" style={{ backgroundColor: '#C96D52', color: '#FFF8F3' }}>
+              <input value={title} onChange={(e) => setTitle(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void submit(); } }} placeholder="Título..." className="min-h-[42px] flex-1 rounded-xl border px-3 text-sm outline-none" style={{ borderColor: 'rgba(255,255,255,0.65)', backgroundColor: 'rgba(255,255,255,0.52)' }} />
+              <button type="button" onClick={() => void submit()} className="inline-flex min-h-[42px] shrink-0 items-center gap-1 rounded-xl px-3 text-sm font-semibold transition-transform hover:brightness-105 active:scale-[0.98]" style={{ background: 'linear-gradient(135deg, #C96D52, #D8846B)', color: '#FFF8F3', boxShadow: '0 8px 16px rgba(201,109,82,0.2)' }}>
                 <Plus size={15} /> Agregar
               </button>
             </div>
@@ -177,35 +190,35 @@ export function CalendarDaySheet() {
               </p>
             )}
             <div className="grid grid-cols-3 gap-2">
-              <input type="time" value={time} onChange={(e) => setTime(e.target.value)} className="min-h-[40px] rounded-xl border px-2 text-sm outline-none" style={{ borderColor: '#E3D3C4', backgroundColor: '#FFFDF9' }} />
-              <select value={priority} onChange={(e) => setPriority(e.target.value as 'low'|'normal'|'high')} className="min-h-[40px] rounded-xl border px-2 text-sm outline-none" style={{ borderColor: '#E3D3C4', backgroundColor: '#FFFDF9' }}>
+              <input type="time" value={time} onChange={(e) => setTime(e.target.value)} className="min-h-[40px] rounded-xl border px-2 text-sm outline-none" style={{ borderColor: 'rgba(255,255,255,0.65)', backgroundColor: 'rgba(255,255,255,0.52)' }} />
+              <select value={priority} onChange={(e) => setPriority(e.target.value as 'low'|'normal'|'high')} className="min-h-[40px] rounded-xl border px-2 text-sm outline-none" style={{ borderColor: 'rgba(255,255,255,0.65)', backgroundColor: 'rgba(255,255,255,0.52)' }}>
                 <option value="low">Baja</option>
                 <option value="normal">Normal</option>
                 <option value="high">Alta</option>
               </select>
-              <select value={blockType} onChange={(e) => setBlockType(e.target.value as 'event'|'task'|'focus')} className="min-h-[40px] rounded-xl border px-2 text-sm outline-none" style={{ borderColor: '#E3D3C4', backgroundColor: '#FFFDF9' }}>
+              <select value={blockType} onChange={(e) => setBlockType(e.target.value as 'event'|'task'|'focus')} className="min-h-[40px] rounded-xl border px-2 text-sm outline-none" style={{ borderColor: 'rgba(255,255,255,0.65)', backgroundColor: 'rgba(255,255,255,0.52)' }}>
                 <option value="event">Evento</option>
                 <option value="task">Tarea</option>
                 <option value="focus">Foco</option>
               </select>
             </div>
-            <input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Nota (opcional)" className="min-h-[40px] w-full rounded-xl border px-3 text-sm outline-none" style={{ borderColor: '#E3D3C4', backgroundColor: '#FFFDF9' }} />
+            <input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Nota (opcional)" className="min-h-[40px] w-full rounded-xl border px-3 text-sm outline-none" style={{ borderColor: 'rgba(255,255,255,0.65)', backgroundColor: 'rgba(255,255,255,0.52)' }} />
           </div>
         )}
 
         {calendarDayMode === 'plan' && (
-          <div className="mt-3 space-y-3 rounded-2xl border bg-white/70 p-3" style={{ borderColor: '#EADDD0' }}>
+          <div className="mt-3 space-y-3 rounded-2xl border bg-white/70 p-3" style={{ borderColor: 'rgba(255,255,255,0.55)', background: 'rgba(255,255,255,0.30)' }}>
             <div>
-              <p className="mb-2 text-xs font-semibold uppercase tracking-wide" style={{ color: '#8A6A5A' }}>3 prioridades</p>
+              <p className="mb-2 text-[11px] font-semibold uppercase tracking-[0.14em]" style={{ color: '#9A8478' }}>3 prioridades</p>
               <div className="space-y-2">
                 {priorities.map((p, i) => (
-                  <input key={i} value={p} onChange={(e) => { const next=[...priorities]; next[i]=e.target.value; setPriorities(next); }} placeholder={`Prioridad ${i + 1}`} className="min-h-[40px] w-full rounded-xl border px-3 text-sm outline-none" style={{ borderColor: '#E3D3C4', backgroundColor: '#FFFDF9' }} />
+                  <input key={i} value={p} onChange={(e) => { const next=[...priorities]; next[i]=e.target.value; setPriorities(next); }} placeholder={`Prioridad ${i + 1}`} className="min-h-[40px] w-full rounded-xl border px-3 text-sm outline-none" style={{ borderColor: 'rgba(255,255,255,0.65)', backgroundColor: 'rgba(255,255,255,0.52)' }} />
                 ))}
               </div>
             </div>
             <div>
-              <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide" style={{ color: '#8A6A5A' }}>Nota de cierre</p>
-              <textarea value={summary} onChange={(e) => setSummary(e.target.value)} placeholder="Cómo quiero cerrar el día..." rows={3} className="w-full rounded-xl border px-3 py-2 text-sm outline-none" style={{ borderColor: '#E3D3C4', backgroundColor: '#FFFDF9' }} />
+              <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-[0.14em]" style={{ color: '#9A8478' }}>Nota de cierre</p>
+              <textarea value={summary} onChange={(e) => setSummary(e.target.value)} placeholder="Cómo quiero cerrar el día..." rows={3} className="w-full rounded-xl border px-3 py-2 text-sm outline-none" style={{ borderColor: 'rgba(255,255,255,0.65)', backgroundColor: 'rgba(255,255,255,0.52)' }} />
             </div>
           </div>
         )}

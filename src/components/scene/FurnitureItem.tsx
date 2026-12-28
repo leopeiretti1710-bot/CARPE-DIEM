@@ -78,36 +78,47 @@ export function FurnitureItem({ item, onOpenLibrary, onOpenCalendar }: Props) {
       if (isPlacing) return;
       e.stopPropagation();
       setHovered(true);
+      if (mode === 'habitacion' && (item.type === 'biblioteca' || item.type === 'calendario')) {
+        document.body.style.cursor = 'pointer';
+      }
     },
-    [isPlacing],
+    [isPlacing, mode, item.type],
   );
 
   const handleOut = useCallback((e: ThreeEvent<PointerEvent>) => {
     e.stopPropagation();
     setHovered(false);
+    document.body.style.cursor = '';
   }, []);
 
   useEffect(() => {
     if (!reducedMotion) pop.current = 1;
   }, [item.id, isMoving, isSelected, reducedMotion]);
 
+  useEffect(() => () => { document.body.style.cursor = ''; }, []);
+
   useFrame((_, delta) => {
     const g = group.current;
     if (!g) return;
+    const interactive = mode === 'habitacion' && (item.type === 'biblioteca' || item.type === 'calendario');
     if (reducedMotion) {
       g.scale.setScalar(1);
       g.rotation.x = 0;
       return;
     }
     const bounce = pop.current > 0 ? 1 + Math.sin((1 - pop.current) * Math.PI) * 0.06 : 1;
-    const target = (hovered ? 1.025 : 1) * bounce;
+    const hoverScale = interactive && hovered ? 1.045 : hovered ? 1.025 : 1;
+    const target = hoverScale * bounce;
     g.scale.setScalar(THREE.MathUtils.damp(g.scale.x, target, 9, delta));
     pop.current = Math.max(0, pop.current - delta * 2.6);
-    const tilt = item.type === 'calendario' && mode === 'habitacion' && hovered ? -0.045 : 0;
+    const tilt =
+      item.type === 'calendario' && interactive && hovered ? -0.06
+      : item.type === 'biblioteca' && interactive && hovered ? -0.02
+      : 0;
     g.rotation.x = THREE.MathUtils.damp(g.rotation.x, tilt, 8, delta);
   });
 
-  // Ocultar muebles que tapan el foco (heur?stica simple por posici?n)
+  // Ocultar muebles que tapan el foco (heurística simple por posición)
   let occluded = false;
   if (focusMode === 'biblioteca' && item.type !== 'biblioteca') {
     // desk/chair/laptop area in front of shelf
@@ -154,6 +165,15 @@ export function FurnitureItem({ item, onOpenLibrary, onOpenCalendar }: Props) {
             depthWrite={false}
           />
         </mesh>
+      )}
+      {mode === 'habitacion' && (item.type === 'biblioteca' || item.type === 'calendario') && hovered && !isMoving && (
+        <group>
+          <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.012, 0]}>
+            <ringGeometry args={[Math.max(ringW, ringD) * 0.52, Math.max(ringW, ringD) * 0.62, 48]} />
+            <meshBasicMaterial color="#FFE9D8" transparent opacity={0.55} depthWrite={false} />
+          </mesh>
+          <pointLight position={[0, 1.2, 0.4]} intensity={0.9} distance={2.2} color="#FFDCC7" />
+        </group>
       )}
     </group>
   );

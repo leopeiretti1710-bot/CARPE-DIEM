@@ -355,12 +355,12 @@ export function FurnitureShopModal({ onClose, initialTab = 'todo' }: { onClose: 
   const isSurfaces = tab === 'superficies';
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/35 p-0 sm:items-center sm:p-4" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/20 p-0 backdrop-blur-[2px] sm:items-center sm:p-4" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div
-        className="flex h-[min(92dvh,860px)] max-h-[92dvh] w-full max-w-5xl flex-col overflow-hidden rounded-t-3xl border shadow-2xl sm:rounded-3xl"
-        style={{ backgroundColor: '#FAF4EC', borderColor: '#D9CBB8', color: '#3B2F2A' }}
+        className="flex h-[min(92dvh,860px)] max-h-[92dvh] w-full max-w-5xl flex-col overflow-hidden rounded-t-[28px] shadow-2xl sm:rounded-[28px]"
+        style={{ background: 'linear-gradient(160deg, rgba(255,251,246,0.80), rgba(246,232,220,0.50))', border: '1px solid rgba(255,255,255,0.65)', boxShadow: '0 24px 70px rgba(74,52,38,0.20), inset 0 1px 0 rgba(255,255,255,0.9)', backdropFilter: 'blur(22px)', WebkitBackdropFilter: 'blur(22px)', color: '#3B2F2A' }}
       >
-        <div className="sticky top-0 z-10 border-b px-4 py-4 sm:px-5" style={{ borderColor: '#E6D8C8', background: 'linear-gradient(135deg, #FFF9F1 0%, #F3E5D6 100%)' }}>
+        <div className="sticky top-0 z-10 px-4 py-4 sm:px-5" style={{ borderBottom: '1px solid rgba(255,255,255,0.45)', background: 'linear-gradient(180deg, rgba(255,252,248,0.55), rgba(255,252,248,0.15))' }}>
           <div className="flex items-start gap-3">
             <div className="min-w-0 flex-1">
             <p className="text-[11px] font-semibold uppercase tracking-[0.18em]" style={{ color: '#8A6A5A' }}>
@@ -378,8 +378,8 @@ export function FurnitureShopModal({ onClose, initialTab = 'todo' }: { onClose: 
           <button
             type="button"
             onClick={onClose}
-            className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border bg-white/70"
-            style={{ borderColor: '#D9CBB8', color: '#3B2F2A' }}
+            className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full transition-transform hover:scale-[1.03] active:scale-[0.98]"
+            style={{ background: 'rgba(255,255,255,0.45)', border: '1px solid rgba(255,255,255,0.6)', color: '#3B2F2A' }}
             aria-label="Cerrar tienda"
             title="Cerrar"
           >
@@ -389,7 +389,7 @@ export function FurnitureShopModal({ onClose, initialTab = 'todo' }: { onClose: 
 
           <div className="mt-3 flex flex-col gap-3">
             {!isSurfaces && (
-              <label className="flex min-h-[48px] items-center gap-2 rounded-2xl border bg-white/75 px-3" style={{ borderColor: '#D9CBB8' }}>
+              <label className="flex min-h-[48px] items-center gap-2 rounded-2xl px-3" style={{ background: 'rgba(255,255,255,0.42)', border: '1px solid rgba(255,255,255,0.6)' }}>
                 <Search size={18} style={{ color: '#8A6A5A' }} />
                 <input
                   value={query}
@@ -411,9 +411,10 @@ export function FurnitureShopModal({ onClose, initialTab = 'todo' }: { onClose: 
                     onClick={() => setTab(t.id)}
                     className="min-h-[44px] shrink-0 rounded-full border px-4 text-sm font-semibold transition-colors"
                     style={{
-                      backgroundColor: active ? '#C96D52' : '#FFF9F3',
+                      background: active ? 'linear-gradient(135deg, #C96D52, #D8846B)' : 'rgba(255,255,255,0.38)',
                       color: active ? '#FFF8F3' : '#3B2F2A',
-                      borderColor: active ? '#C96D52' : '#D9CBB8',
+                      borderColor: active ? 'rgba(201,109,82,0.4)' : 'rgba(255,255,255,0.6)',
+                      boxShadow: active ? '0 8px 16px rgba(201,109,82,0.2)' : 'inset 0 1px 0 rgba(255,255,255,0.7)',
                     }}
                   >
                     {t.label}
@@ -428,7 +429,7 @@ export function FurnitureShopModal({ onClose, initialTab = 'todo' }: { onClose: 
           {isSurfaces ? (
             <SurfaceEditor />
           ) : items.length === 0 ? (
-            <div className="rounded-2xl border bg-white/60 p-6 text-center text-sm" style={{ borderColor: '#E6D8C8', color: '#6F5A50' }}>
+            <div className="rounded-2xl p-6 text-center text-sm" style={{ background: 'rgba(255,255,255,0.35)', border: '1px solid rgba(255,255,255,0.55)', color: '#6F5A50' }}>
               No encontré muebles con ese nombre. Probá con otra palabra.
             </div>
           ) : (
@@ -438,12 +439,12 @@ export function FurnitureShopModal({ onClose, initialTab = 'todo' }: { onClose: 
                 return (
                   <article
                     key={item.id}
-                    className="flex min-w-0 flex-col rounded-2xl border bg-white/75 p-2.5 shadow-sm"
-                    style={{ borderColor: '#E6D8C8' }}
+                    className="flex min-w-0 flex-col rounded-2xl p-2.5 transition-all hover:-translate-y-0.5"
+                    style={{ background: 'rgba(255,252,248,0.52)', border: '1px solid rgba(255,255,255,0.62)', boxShadow: '0 8px 20px rgba(74,52,38,0.06)' }}
                   >
                     <div
                       className="flex aspect-square items-center justify-center overflow-hidden rounded-xl"
-                      style={{ background: 'linear-gradient(150deg, #FFF9F1 0%, #F0E0CE 100%)' }}
+                      style={{ background: 'linear-gradient(160deg, rgba(255,250,244,0.85) 0%, rgba(241,228,214,0.7) 100%)', border: '1px solid rgba(255,255,255,0.5)' }}
                     >
                       <ShopThumb item={item} />
                     </div>
@@ -495,8 +496,8 @@ export function FurnitureShopModal({ onClose, initialTab = 'todo' }: { onClose: 
                       <button
                         type="button"
                         onClick={() => place(item)}
-                        className="inline-flex min-h-[44px] w-full items-center justify-center rounded-xl px-3 text-sm font-semibold transition-transform active:scale-[0.99]"
-                        style={{ backgroundColor: '#C96D52', color: '#FFF8F3' }}
+                        className="inline-flex min-h-[44px] w-full items-center justify-center rounded-xl px-3 text-sm font-semibold transition-transform hover:-translate-y-[1px] active:scale-[0.99]"
+                        style={{ background: 'linear-gradient(135deg, #C96D52, #D8846B)', color: '#FFF8F3', boxShadow: '0 8px 16px rgba(201,109,82,0.20)' }}
                       >
                         Colocar en la habitación
                       </button>

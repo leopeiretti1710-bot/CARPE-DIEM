@@ -281,7 +281,6 @@ export function RadialWheelMenu({ onOpenLibrary, onOpenCalendar, onOpenAccount, 
     }
   }
 
-  const sideClass = menuHand === 'left' ? 'left-3 sm:left-5' : 'right-3 sm:right-5';
   const ringRadius = 92;
   const center = 140;
   const size = center * 2;
@@ -374,35 +373,54 @@ export function RadialWheelMenu({ onOpenLibrary, onOpenCalendar, onOpenAccount, 
           />
         )
       ) : (
-      <div className={`pointer-events-none absolute bottom-3 z-40 sm:bottom-5 ${sideClass}`} style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}>
+      <div className="pointer-events-none absolute bottom-3 left-1/2 z-40 -translate-x-1/2 sm:bottom-5" style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}>
         {showDial && (
-          <div className="pointer-events-auto mb-3 flex flex-col items-end gap-2">
+          <div className="pointer-events-auto mb-3 flex flex-col items-center gap-2">
             {title !== 'Menú' && (
               <div
-                className="max-w-[220px] rounded-full px-4 py-2 shadow-lg backdrop-blur"
-                style={{ backgroundColor: '#FAF4EC', border: '1px solid #D9CBB8' }}
+                className="max-w-[240px] rounded-full px-4 py-2 shadow-lg backdrop-blur-xl"
+                style={{
+                  background: 'linear-gradient(135deg, rgba(255,252,248,0.62), rgba(255,241,232,0.34))',
+                  border: '1px solid rgba(255,255,255,0.55)',
+                  boxShadow: '0 10px 28px rgba(90,60,40,0.14), inset 0 1px 0 rgba(255,255,255,0.8)',
+                }}
               >
                 <p className="truncate text-center text-sm font-semibold" style={{ color: '#3B2F2A' }}>{title}</p>
               </div>
             )}
 
             <div
-              className="relative rounded-full shadow-2xl backdrop-blur"
-              style={{ width: size, height: size, backgroundColor: 'rgba(250,244,236,0.97)', border: '1px solid #D9CBB8', boxShadow: '0 18px 40px rgba(203,187,166,0.28)', touchAction: 'none' }}
+              className="relative shadow-2xl backdrop-blur-xl"
+              style={{
+                width: size,
+                height: size,
+                borderRadius: 42,
+                background: 'linear-gradient(145deg, rgba(255,251,246,0.58), rgba(244,228,214,0.30))',
+                border: '1px solid rgba(255,255,255,0.6)',
+                boxShadow: '0 22px 50px rgba(74, 52, 38, 0.18), inset 0 1px 0 rgba(255,255,255,0.85), inset 0 -10px 24px rgba(201, 154, 125, 0.10)',
+                touchAction: 'none',
+              }}
               onPointerDown={onRingPointerDown}
               onPointerMove={onRingPointerMove}
               onPointerUp={onRingPointerUp}
               onPointerCancel={onRingPointerUp}
             >
-              <div className="absolute rounded-full border" style={{ inset: 24, borderColor: '#E3D6C7' }} />
-              <div className="absolute rounded-full border" style={{ inset: 62, borderColor: '#EDE3D6' }} />
+              <div className="absolute rounded-[32px] border" style={{ inset: 24, borderColor: 'rgba(255,255,255,0.45)', background: 'rgba(255,255,255,0.08)' }} />
+              <div className="absolute rounded-full border" style={{ inset: 62, borderColor: 'rgba(255,255,255,0.35)' }} />
 
               <button
                 type="button"
                 onPointerDown={(e) => e.stopPropagation()}
                 onClick={() => { if (focusMode !== 'none') { setFocusMode('none'); return; } if (level === 'root') { closeAll(); } else { goBack(); } }}
-                className="absolute left-1/2 top-1/2 flex -translate-x-1/2 -translate-y-1/2 flex-col items-center justify-center rounded-full bg-white shadow-inner"
-                style={{ width: 78, height: 78, color: '#3B2F2A', backgroundColor: '#FFF7EF', border: '1px solid #DCCEBE' }}
+                className="absolute left-1/2 top-1/2 flex -translate-x-1/2 -translate-y-1/2 flex-col items-center justify-center rounded-full shadow-inner backdrop-blur-md"
+                style={{
+                  width: 78,
+                  height: 78,
+                  color: '#3B2F2A',
+                  background: 'linear-gradient(180deg, rgba(255,250,244,0.82), rgba(247,233,220,0.55))',
+                  border: '1px solid rgba(255,255,255,0.7)',
+                  boxShadow: '0 8px 18px rgba(90,60,40,0.12), inset 0 1px 0 rgba(255,255,255,0.9)',
+                }}
                 aria-label={centerLabel}
                 title={centerLabel}
               >
@@ -421,8 +439,19 @@ export function RadialWheelMenu({ onOpenLibrary, onOpenCalendar, onOpenAccount, 
                     type="button"
                     onPointerDown={(e) => e.stopPropagation()}
                     onClick={() => onPick(item)}
-                    className="absolute flex -translate-x-1/2 -translate-y-1/2 flex-col items-center justify-center rounded-2xl bg-white/96 shadow-md transition-transform active:scale-[0.98]"
-                    style={{ left: center + x, top: center + y, width: itemSize, height: itemSize, color: '#3B2F2A', backgroundColor: '#FFF9F2', border: '1px solid #E6D8C8' }}
+                    className="absolute flex -translate-x-1/2 -translate-y-1/2 flex-col items-center justify-center rounded-2xl shadow-md transition-all duration-150 hover:-translate-y-[calc(50%+2px)] hover:scale-[1.04] active:scale-[0.98]"
+                    style={{
+                      left: center + x,
+                      top: center + y,
+                      width: itemSize,
+                      height: itemSize,
+                      color: '#3B2F2A',
+                      background: 'linear-gradient(180deg, rgba(255,252,248,0.78), rgba(246,232,220,0.48))',
+                      border: '1px solid rgba(255,255,255,0.68)',
+                      boxShadow: '0 8px 18px rgba(90,60,40,0.10), inset 0 1px 0 rgba(255,255,255,0.9)',
+                      backdropFilter: 'blur(10px)',
+                      WebkitBackdropFilter: 'blur(10px)',
+                    }}
                     aria-label={item.label}
                     title={item.label}
                   >
@@ -430,7 +459,7 @@ export function RadialWheelMenu({ onOpenLibrary, onOpenCalendar, onOpenAccount, 
                       {item.thumb ? (
                         <img src={item.thumb} alt="" className="h-8 w-8 object-contain" draggable={false} />
                       ) : isColor ? (
-                        <span className="h-7 w-7 rounded-full border-2" style={{ backgroundColor: item.tint ?? '#E7D8C8', borderColor: '#D9CBB8' }} />
+                        <span className="h-7 w-7 rounded-full border-2" style={{ backgroundColor: item.tint ?? '#E7D8C8', borderColor: 'rgba(255,255,255,0.85)', boxShadow: 'inset 0 1px 2px rgba(255,255,255,0.6)' }} />
                       ) : (
                         <Icon size={20} />
                       )}
@@ -442,7 +471,7 @@ export function RadialWheelMenu({ onOpenLibrary, onOpenCalendar, onOpenAccount, 
                 );
               })}
             </div>
-            {dragging && <p className="pr-2 text-[10px]" style={{ color: '#7A6257' }}>Soltá para ajustar</p>}
+            {dragging && <p className="text-[10px]" style={{ color: '#7A6257' }}>Soltá para ajustar</p>}
           </div>
         )}
 
@@ -450,8 +479,15 @@ export function RadialWheelMenu({ onOpenLibrary, onOpenCalendar, onOpenAccount, 
           <button
             type="button"
             onClick={() => setOpen(true)}
-            className="pointer-events-auto ml-auto flex h-[58px] w-[58px] items-center justify-center rounded-full shadow-xl ring-4 ring-[#FAF4EC]/80"
-            style={{ backgroundColor: '#FAF4EC', border: '1px solid #D9CBB8', color: '#C96D52', boxShadow: '0 10px 24px rgba(203,187,166,0.45)' }}
+            className="pointer-events-auto mx-auto flex h-[60px] w-[60px] items-center justify-center rounded-full shadow-xl transition-transform hover:scale-[1.03] active:scale-[0.98]"
+            style={{
+              background: 'linear-gradient(145deg, rgba(255,251,246,0.62), rgba(244,228,214,0.36))',
+              border: '1px solid rgba(255,255,255,0.7)',
+              color: '#C96D52',
+              boxShadow: '0 14px 30px rgba(74, 52, 38, 0.18), inset 0 1px 0 rgba(255,255,255,0.9)',
+              backdropFilter: 'blur(14px)',
+              WebkitBackdropFilter: 'blur(14px)',
+            }}
             aria-label="Abrir menú"
             title="Abrir menú"
           >
@@ -460,7 +496,15 @@ export function RadialWheelMenu({ onOpenLibrary, onOpenCalendar, onOpenAccount, 
         )}
 
         {mode === 'editar' && !open && !forceOpen && !ghost && (
-          <div className="pointer-events-auto mt-2 rounded-2xl bg-[#FAF4EC]/95 px-3 py-2 shadow-lg backdrop-blur" style={{ border: '1px solid #D9CBB8', color: '#3B2F2A' }}>
+          <div
+            className="pointer-events-auto mt-2 rounded-2xl px-3 py-2 shadow-lg backdrop-blur-xl"
+            style={{
+              border: '1px solid rgba(255,255,255,0.6)',
+              color: '#3B2F2A',
+              background: 'linear-gradient(145deg, rgba(255,251,246,0.72), rgba(244,228,214,0.42))',
+              boxShadow: '0 10px 24px rgba(74, 52, 38, 0.12), inset 0 1px 0 rgba(255,255,255,0.85)',
+            }}
+          >
             <p className="text-[11px] font-medium" style={{ color: '#C96D52' }}>Edición activa</p>
             <button type="button" onClick={() => { cancelPlacement(); setMode('habitacion'); }} className="mt-1 min-h-[36px] rounded-lg px-2 text-[11px] underline" style={{ color: '#6F5A50' }}>
               Salir de edición
